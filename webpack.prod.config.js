@@ -16,6 +16,15 @@ var distDir = (function () {
   }
 })()
 
+// Resolve the @macro-agent-prompt alias at build time: the full prompt when
+// its private file is present, the basic prompt otherwise. PUBLIC_BUILD=1
+// forces the basic prompt so store releases match the open-source copy.
+var macroAgentDir = path.join(__dirname, 'src', 'services', 'ai', 'macro_agent')
+var macroAgentPromptFull = path.join(macroAgentDir, 'prompt_full.PRIVATE.ts')
+var macroAgentPromptPath = (process.env.PUBLIC_BUILD !== '1' && fs.existsSync(macroAgentPromptFull))
+  ? macroAgentPromptFull
+  : path.join(macroAgentDir, 'prompt_basic.ts')
+
 // In production builds (the `build`/`build-ff` scripts set NODE_ENV=production)
 // strip console.log/info/debug to cut noise and avoid leaking data. Keep
 // console.error/warn. Dev builds (`start`) keep all logging.
@@ -122,7 +131,8 @@ module.exports = {
     extensions: ['.tsx', '.ts', '.js', '.json'],
     alias: {
       '@': path.join(__dirname, 'src'),
-      '$': __dirname
+      '$': __dirname,
+      '@macro-agent-prompt': macroAgentPromptPath
     },
     fallback: {
       buffer: require.resolve('buffer'),
