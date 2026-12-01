@@ -21,7 +21,7 @@ import { captureScreenShot } from '@/modules/helper'
 import { isFreeTierConsentPending } from '@/services/ai/uivision_free_tier'
 import { AgentHistory, MacroAgentService } from '@/services/ai/macro_agent/service'
 import { ComputerUseMessageType } from '@/services/ai/computer_use/model'
-import { Alert, Button, Dropdown, Input, Modal, Tooltip, message } from 'antd'
+import { Alert, Button, Dropdown, Input, List, Modal, Tabs, Tooltip, message } from 'antd'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 // Deep-path imports keep webpack from bundling the whole icon set (tree-shaking
 // is disabled by the CommonJS babel transform in webpack.prod.config.js)
@@ -32,6 +32,9 @@ import { openPanelChat, openSettings } from '@/ext/common/tab'
 
 // id and title of a History entry as the Rename dialog edits it
 type ChatTitleDraft = Pick<ChatRecord, 'id' | 'title'>
+
+// sub-tab of the AI chat section: the chat itself, or the saved chats list
+type AiChatPane = 'chat' | 'history'
 
 // notice for a chat another panel page owns
 const CHAT_OWNED_ELSEWHERE_NOTICE = 'This chat is active in another tab'
@@ -55,6 +58,8 @@ interface AiChatState {
   chatHistory: ChatRecord[]
   // History entry being retitled in the Rename dialog; null while the dialog is closed
   chatRename: ChatTitleDraft | null
+  // sub-tab on screen
+  chatPane: AiChatPane
 }
 
 export interface AiChatStateProps {
@@ -66,6 +71,50 @@ export interface AiChatStateProps {
   updateUI?: (data: { [key: string]: any }) => void
   updateConfig?: (config: { [key: string]: any }) => void
   renderStatus: (statusText: string) => void
+}
+
+interface AiChatHistoryProps {
+  // chat this page shows, listed as open here rather than offered to open
+  chatId: string
+  processRunning: boolean
+  onOpenChat: (id: string) => void
+  onShowChat: () => void
+}
+
+// History tab: saved chats newest first, read when the tab mounts; the tab
+// unmounts while hidden, so each visit lists chats other pages saved since.
+// Picking a chat shows it in the Chat tab
+const AiChatHistory = (props: AiChatHistoryProps) => {
+  // null until the stored chats are read
+  const [records, setRecords] = React.useState<ChatRecord[] | null>(null)
+  React.useEffect(() => {
+    void listChats().then(setRecords)
+  }, [])
+  return (
+    <List
+      className="ai-chat-history"
+      loading={records === null}
+      dataSource={records === null ? undefined : records}
+      rowKey="id"
+      header={props.processRunning ? 'Opening another chat stops the current run' : undefined}
+      locale={{ emptyText: 'No saved chats yet' }}
+      renderItem={(record) => (
+        <List.Item>
+          <Button
+            type="text"
+            block
+            className="chat-history-entry"
+            onClick={record.id === props.chatId ? props.onShowChat : () => props.onOpenChat(record.id)}
+          >
+            <span className="chat-history-title">{record.title}</span>
+            <span className="chat-history-time">
+              {record.id === props.chatId ? 'Open in this tab' : new Date(record.updatedAt).toLocaleString()}
+            </span>
+          </Button>
+        </List.Item>
+      )}
+    />
+  )
 }
 
 // AI chat = macro assistant. The agent reads/edits the macro in the editor,
@@ -115,7 +164,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     chatId: chatIdFromLocation(),
     access: null,
     chatHistory: [],
-    chatRename: null
+    chatRename: null,
+    chatPane: 'chat'
   }
 
   // entry point for other parts of the app ("Fix with AI" in the status bar):
@@ -466,6 +516,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     }
   }
 
+  // History tab pick: show the chosen saved chat in the Chat tab
+  openHistoryChat = async (id: string) => {
+    await this.openStoredChat(id)
+    this.showChatPane()
+  }
+
+  showChatPane = () => this.setState({ chatPane: 'chat' })
+
   // read the History entries each time the chat actions menu opens
   onChatActionsOpenChange = async (open: boolean) => {
     // closing the menu keeps the entries it listed
@@ -563,7 +621,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     this.setState({ freeTierJustChosen: true })
   }
 
-  render() {
+  // conversation, status bar and composer of the Chat tab
+  renderChatPane() {
     // a viewer page, or one whose lock request is pending, shows its chat read-only
     const readOnly = this.state.access !== 'owner'
     return (
@@ -705,6 +764,39 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
           </div>
         </div>
       </>
+    )
+  }
+
+  // Chat and History sub-tabs of the AI chat section
+  render() {
+    return (
+      <Tabs
+        className="ai-chat-tabs"
+        type="card"
+        size="small"
+        activeKey={this.state.chatPane}
+        onChange={(key) => this.setState({ chatPane: key as AiChatPane })}
+        items={[
+          {
+            key: 'chat',
+            label: 'Chat',
+            children: this.renderChatPane()
+          },
+          {
+            key: 'history',
+            label: 'History',
+            destroyInactiveTabPane: true,
+            children: (
+              <AiChatHistory
+                chatId={this.state.chatId}
+                processRunning={this.state.processRunning}
+                onOpenChat={(id) => void this.openHistoryChat(id)}
+                onShowChat={this.showChatPane}
+              />
+            )
+          }
+        ]}
+      />
     )
   }
 }
