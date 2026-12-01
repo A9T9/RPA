@@ -24,7 +24,7 @@ export const KEYS_FILE = 'keys.json'
 export const SHARED_SETTINGS_KEYS = [
   'storageMode', 'macroDir',
   'ocrEngine', 'ocrMode', 'ocrLanguage',
-  'aiProvider', 'uivisionTier', 'anthropicModel', 'openRouterModel', 'localAIBaseURL', 'localAIModel',
+  'aiProvider', 'uivisionTier', 'anthropicModel', 'anthropicBaseURL', 'openRouterModel', 'localAIBaseURL', 'localAIModel',
   'mcpBridgeEnabled', 'mcpBridgePort',
   'desktopAppEnabled',
   'failsafeCorner', 'playDesktopAnimations'

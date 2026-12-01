@@ -14,7 +14,7 @@ import { chatCompletionsUrl } from '@/common/uiv_link'
 import { getXModule2API } from '@/services/xmodules2/native'
 import { isXModuleOcrAvailable } from '@/modules/ocr'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
-import { getAIProviderConfig } from '../computer_use/service'
+import { AIProviderConfig, getAIProviderConfig } from '../computer_use/service'
 import { ensureAllUrlsPermission } from '@/common/firefox_permission'
 import { isFreeTierConsentPending, mapUIVisionFreeTierError, uivInstallHeader } from '../uivision_free_tier'
 import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from '../openai_compatible/reasoning'
@@ -276,7 +276,7 @@ export class MacroAgentService {
 
     try {
       if (providerConfig.provider === 'anthropic') {
-        await this.runAnthropic(providerConfig.apiKey, providerConfig.model, userText, gen)
+        await this.runAnthropic(providerConfig, userText, gen)
       } else {
         await this.runOpenAICompatible(providerConfig.baseURL, providerConfig.apiKey, providerConfig.model, userText, providerConfig.label, providerConfig.provider, gen)
       }
@@ -311,8 +311,14 @@ export class MacroAgentService {
 
   // ---------------------------------------------------------------- Anthropic
 
-  private runAnthropic = async (apiKey: string, model: string, userText: string, gen: number): Promise<void> => {
-    const anthropic = new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
+  /**
+   * Run one agent turn on the Anthropic Messages API.
+   * @param providerConfig resolved Anthropic provider: key, endpoint and model
+   * @param userText the user's message for this turn
+   * @param gen run generation; a newer run orphans this one
+   */
+  private runAnthropic = async (providerConfig: AIProviderConfig, userText: string, gen: number): Promise<void> => {
+    const anthropic = new Anthropic({ apiKey: providerConfig.apiKey, baseURL: providerConfig.baseURL, dangerouslyAllowBrowser: true })
 
     const tools = agentToolDefs().map((t) => ({
       name: t.name,
@@ -358,7 +364,7 @@ export class MacroAgentService {
         }
       }
 
-      this.params.logMessage(`Calling API (Anthropic ${model})`, 'status')
+      this.params.logMessage(`Calling API (Anthropic ${providerConfig.model})`, 'status')
 
       // 16384, not 4096: a set_macro carrying a real script IS the output.
       // The 27KB accuracy-range demo is ~8k tokens, so under the old 4096 cap
@@ -366,7 +372,7 @@ export class MacroAgentService {
       // Anthropic delivers as a tool_use with EMPTY input. Opus retried the
       // "empty" call ten times before giving up (benchmark T9, 2026-08-13).
       const response = await anthropic.messages.create({
-        model,
+        model: providerConfig.model,
         max_tokens: 16384,
         system: [{ type: 'text', text: getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable), cache_control: { type: 'ephemeral' } } as any],
         tools: tools as any,
