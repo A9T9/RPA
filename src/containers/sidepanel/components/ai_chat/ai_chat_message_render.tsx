@@ -1,6 +1,16 @@
 import React from 'react'
 
-import { ConversationImage } from './ai_conversation'
+import { Button } from 'antd'
+
+import { openSettings } from '@/ext/common/tab'
+import { isXModuleOcrAvailable } from '@/modules/ocr'
+import { ConversationImage, ConversationItem, Sender } from './ai_conversation'
+
+interface AiChatMessageItemProps {
+  item: ConversationItem
+  onOpenSettings: () => void
+  addConversation: (sender: Sender, message: string) => void
+}
 
 // Minimal inline markdown for AI answers — just **bold** and `code`, the two
 // forms the model actually uses in chat. Output is React nodes (no HTML
@@ -68,3 +78,62 @@ export const openImageFullSize = (dataUrl: string) => {
     // a broken image is not worth an error dialog
   }
 }
+
+// one transcript entry: sender and text, plus the settings shortcut, upsell,
+// XModule help, or vision image its message calls for
+export const AiChatMessageItem = ({ item, onOpenSettings, addConversation }: AiChatMessageItemProps) => (
+  <div className="ai-conversation-item">
+    <div
+      className={`${item.sender === 'Error' ? 'sender-error' : item.sender === 'You' ? 'sender-you' : item.sender === 'AI' ? 'sender-ai' : 'sender-action'}`}
+    >
+      <span className="sender">{`${item.sender}: `}</span>
+      {item.sender === 'AI' ? renderInlineMarkdown(item.message) : item.message}
+      {/* shortcut into the AI settings tab: missing/invalid API
+          key errors, missing local model name, and the loop-limit
+          notice (the max-loops setting lives there too) */}
+      {(item.sender === 'Error' && /API key|model name/i.test(item.message)) ||
+      /Loop Limit Reached/i.test(item.message) ? (
+        <a
+          href="#"
+          style={{ marginLeft: '6px' }}
+          onClick={(e) => {
+            e.preventDefault()
+            onOpenSettings()
+          }}
+        >
+          Open AI settings
+        </a>
+      ) : null}
+      {/* AI PRO upsell under the daily-limit error — the one
+          moment the user is guaranteed to be looking. The log
+          keeps the plain error; the clickable pitch lives here. */}
+      {item.sender === 'Error' && /Daily free AI limit|E703/i.test(item.message) ? (
+        <div className="ai-pro-banner">
+          Increase your AI limit 10 times with our new AI PRO plan - more details at{' '}
+          <a href="https://go.ui.vision/?help=aipro" target="_blank" rel="noreferrer">
+            AI PRO
+          </a>
+          .
+        </div>
+      ) : null}
+    </div>
+    {item.sender === 'Error' && /XModule|native.*host|local OCR/i.test(item.message) && <div>
+      <Button onClick={() => openSettings('desktop-automation')}>Install XModule</Button>
+      <Button onClick={async () => { const available = await isXModuleOcrAvailable(true); addConversation('AI', available ? 'Local OCR is available. Your next message will use the updated capabilities.' : 'Local OCR is still unavailable. Check XModule installation and connection in Desktop Automation settings.'); }}>Check again</Button>
+    </div>}
+    {/* the vision image a save_element_image / save_relative_image
+        step just created — the file name alone hides a wrong
+        crop, and this is the moment the user can catch it */}
+    {item.image ? (
+      <div className="ai-vision-image">
+        <img
+          src={item.image.dataUrl}
+          style={visionImageStyle(item.image)}
+          alt={item.message}
+          title="Click to open full size in a new tab"
+          onClick={() => openImageFullSize(item.image!.dataUrl)}
+        />
+      </div>
+    ) : null}
+  </div>
+)
