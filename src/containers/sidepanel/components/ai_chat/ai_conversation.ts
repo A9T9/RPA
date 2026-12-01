@@ -82,3 +82,58 @@ export const renameChat = async (id: string, title: string): Promise<boolean> =>
 
 /** Remove chat `id` from history; a missing id leaves the store unchanged. */
 export const deleteChat = (id: string): Promise<void> => chatTable.delete(id)
+
+// How a panel page holds a chat: the owner page alone runs and saves it;
+// every other page showing it is a read-only viewer.
+export type ChatAccess = 'owner' | 'viewer'
+
+// Name the Web Locks lock that marks chat `id` as owned. The browser shares
+// it across every page of the extension and releases it when its page exits.
+const chatLockName = (id: string): string => `uiv-chat:${id}`
+
+/**
+ * Take ownership of chat `id` unless another page holds it. Resolves 'owner'
+ * when granted, holding the lock until `release` resolves or the page exits;
+ * resolves 'viewer' when another page owns the chat.
+ */
+export const acquireChatLock = (id: string, release: Promise<void>): Promise<ChatAccess> =>
+  new Promise<ChatAccess>((resolve, reject) => {
+    navigator.locks
+      .request(chatLockName(id), { ifAvailable: true }, (lock) => {
+        let held: Promise<void> | undefined
+        if (lock === null) {
+          resolve('viewer')
+          held = undefined
+        } else {
+          resolve('owner')
+          held = release
+        }
+        return held
+      })
+      .catch(reject)
+  })
+
+/**
+ * Queue for ownership of chat `id` behind its current owner. On grant,
+ * `onGrant` runs and the lock stays held until the promise it returns
+ * resolves or the page exits; the returned promise settles with that release.
+ */
+export const waitForChatLock = (id: string, onGrant: () => Promise<void>): Promise<void> =>
+  navigator.locks.request(chatLockName(id), onGrant)
+
+/**
+ * Run `action` on chat `id` while holding its lock, so no owner page rewrites
+ * the record during it. Resolves false without running `action` when another
+ * page owns the chat.
+ */
+export const runWithChatLock = (id: string, action: () => Promise<void>): Promise<boolean> =>
+  navigator.locks.request(chatLockName(id), { ifAvailable: true }, async (lock) => {
+    let ran: boolean
+    if (lock === null) {
+      ran = false
+    } else {
+      await action()
+      ran = true
+    }
+    return ran
+  })

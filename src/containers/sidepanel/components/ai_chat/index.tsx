@@ -9,8 +9,8 @@ import { Actions as simpleActions } from '@/actions/simple_actions'
 import { State } from '@/reducers/state'
 import './ai-chat.scss'
 import {
-  CHAT_TITLE_MAX_LENGTH, ChatRecord, ConversationImage, ConversationItem, Sender,
-  deleteChat, getChat, listChats, renameChat, saveChat
+  CHAT_TITLE_MAX_LENGTH, ChatAccess, ChatRecord, ConversationImage, ConversationItem, Sender,
+  acquireChatLock, deleteChat, getChat, listChats, renameChat, runWithChatLock, saveChat, waitForChatLock
 } from './ai_conversation'
 import { registerChatForBridge } from './bridge_hook'
 
@@ -21,7 +21,7 @@ import { isFreeTierConsentPending } from '@/services/ai/uivision_free_tier'
 import { AgentHistory, MacroAgentService } from '@/services/ai/macro_agent/service'
 import { ComputerUseMessageType } from '@/services/ai/computer_use/model'
 import { MacroResultStatus } from '@/services/kv_data/macro_extra_data'
-import { Button, Dropdown, Input, Modal, Tooltip, message } from 'antd'
+import { Alert, Button, Dropdown, Input, Modal, Tooltip, message } from 'antd'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 // Deep-path imports keep webpack from bundling the whole icon set (tree-shaking
 // is disabled by the CommonJS babel transform in webpack.prod.config.js)
@@ -32,6 +32,9 @@ import { openPanelChat, openSettings, PANEL_CHAT_PARAM } from '@/ext/common/tab'
 
 // id and title of a History entry as the Rename dialog edits it
 type ChatTitleDraft = Pick<ChatRecord, 'id' | 'title'>
+
+// notice for a chat another panel page owns
+const CHAT_OWNED_ELSEWHERE_NOTICE = 'This chat is active in another tab'
 
 interface AiChatState {
   processRunning: boolean
@@ -45,6 +48,9 @@ interface AiChatState {
   debugProviderChoice: boolean
   // id of the chat this panel shows and saves under
   chatId: string
+  // whether this page owns chatId or views it read-only while another page
+  // owns it; null while the lock request for chatId is pending
+  access: ChatAccess | null
   // saved chats for the History submenu, read when the actions menu opens
   chatHistory: ChatRecord[]
   // History entry being retitled in the Rename dialog; null while the dialog is closed
@@ -173,6 +179,12 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // stick-to-bottom: keep the newest message in view unless the user
   // scrolled up to read older ones (scrolling back down re-enables it)
   stickToBottom = true
+  // end this page's hold on the chat lock it owns; each claim replaces it,
+  // and before the first claim there is no hold to end
+  releaseChatLock: () => void = () => undefined
+  // sequence of this page's chat claims: each claim and the unmount advance
+  // it, so a lock request settling for an ended claim sees a stale value
+  chatClaimSeq = 0
 
   constructor(props: AiChatStateProps) {
     super(props)
@@ -189,6 +201,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     debugProviderChoice: window.location.hash === '#debugbluebutton',
     freeTierJustChosen: false,
     chatId: chatIdFromLocation(),
+    access: null,
     chatHistory: [],
     chatRename: null
   }
@@ -219,6 +232,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     window.addEventListener('hashchange', this.onDebugHashChange)
     this.maybeConsumePrefill()
     writeChatIdToLocation(this.state.chatId)
+    void this.claimChat(this.state.chatId)
     void getChat(this.state.chatId).then(this.showBoundChat)
     // the bridge drives THIS instance — the closures read live state, so the
     // handle never goes stale while the pane stays mounted (antd keeps
@@ -230,6 +244,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       newChat: this.newChat,
       transcript: () => this.state.conversation,
       running: () => this.state.processRunning,
+      access: () => this.state.access,
       stop: this.stop
     })
   }
@@ -237,14 +252,68 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   componentWillUnmount() {
     window.removeEventListener('hashchange', this.onDebugHashChange)
     registerChatForBridge(null)
+    // end the claim: hand the chat to a viewer page queued for it, and let a
+    // queued grant for this page go as it arrives
+    this.chatClaimSeq++
+    this.releaseChatLock()
   }
 
-  // mount restore: show the stored chat the page URL names. A URL id with no
-  // stored record names a chat with no message yet, which stays empty; a chat
-  // switch made before the read returns wins over the restore
+  // mount restore and takeover: show the stored chat the page is bound to. An
+  // id with no stored record names a chat with no message yet, which stays
+  // empty; a chat switch made before the read returns wins over the restore
   showBoundChat = (record: ChatRecord | undefined) => {
     if (record === undefined || record.id !== this.state.chatId) return
     this.openChat(record)
+  }
+
+  // take the lock on chat ID for this page, ending the hold on the chat it
+  // showed before; the lock request settles in showChatAccess
+  claimChat = async (id: string) => {
+    this.releaseChatLock()
+    const claimSeq = ++this.chatClaimSeq
+    this.setState({ access: null })
+    this.showChatAccess(claimSeq, id, await acquireChatLock(id, this.holdChatLock()))
+  }
+
+  // start a hold on a chat lock: the returned promise keeps the lock held
+  // until releaseChatLock resolves it
+  holdChatLock = (): Promise<void> =>
+    new Promise<void>((resolve) => {
+      this.releaseChatLock = resolve
+    })
+
+  // apply the ACCESS claim CLAIMSEQ on chat ID won. A chat switch or the
+  // unmount, made while the request was pending, already ended that claim's
+  // hold. A viewer page queues to take the chat over once its owner lets go
+  showChatAccess = (claimSeq: number, id: string, access: ChatAccess) => {
+    if (claimSeq !== this.chatClaimSeq) return
+    this.setState({ access })
+    switch (access) {
+      case 'owner':
+        // the lock stays held until releaseChatLock runs
+        break
+      case 'viewer':
+        void waitForChatLock(id, () => this.takeOverChat(claimSeq, id))
+        break
+    }
+  }
+
+  // queued lock grant for claim CLAIMSEQ: the owner page of chat ID let go.
+  // Hold the lock and reload the record that page saved last; a claim ended
+  // meanwhile by a chat switch or the unmount lets the lock go at once
+  takeOverChat = (claimSeq: number, id: string): Promise<void> => {
+    if (claimSeq !== this.chatClaimSeq) return Promise.resolve()
+    const hold = this.holdChatLock()
+    void getChat(id).then((record) => this.ownTakenOverChat(claimSeq, record))
+    return hold
+  }
+
+  // become the owner under claim CLAIMSEQ, showing RECORD, the copy its last
+  // owner page saved; a claim ended during the read already let this lock go
+  ownTakenOverChat = (claimSeq: number, record: ChatRecord | undefined) => {
+    if (claimSeq !== this.chatClaimSeq) return
+    this.setState({ access: 'owner' })
+    this.showBoundChat(record)
   }
 
   // "Open AI settings" links: settings live on the options page — one
@@ -260,6 +329,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     // a chat switch (New chat, History open) re-binds the page URL
     if (prevState.chatId !== this.state.chatId) {
       writeChatIdToLocation(this.state.chatId)
+      void this.claimChat(this.state.chatId)
     }
 
     // auto-scroll on every new message — and again when the chat tab comes
@@ -386,7 +456,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
 
   send = async (prompt_?: string) => {
     const prompt = prompt_ || this.state.aiPromptText
-    if (this.state.processRunning || prompt === '') {
+    // only the owner page runs a chat; a viewer page shows it read-only
+    if (this.state.processRunning || prompt === '' || this.state.access !== 'owner') {
       return
     }
 
@@ -494,18 +565,45 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // History on its next open, so the new title shows there
   commitChatRename = async (chatRename: ChatTitleDraft) => {
     this.setState({ chatRename: null })
-    if (await renameChat(chatRename.id, chatRename.title.trim())) {
-      message.success('Chat renamed')
-    } else {
-      message.warning(`Chat ${chatRename.id} is no longer in history`)
-    }
+    await this.runHistoryAction(chatRename.id, async () => {
+      if (await renameChat(chatRename.id, chatRename.title.trim())) {
+        message.success('Chat renamed')
+      } else {
+        message.warning(`Chat ${chatRename.id} is no longer in history`)
+      }
+    })
   }
 
   // History Delete: drop the stored chat; a chat open on screen stays there,
   // and its next message saves it again as a new History entry
-  deleteStoredChat = async (id: string) => {
-    await deleteChat(id)
-    message.success('Chat deleted from history')
+  deleteStoredChat = (id: string) =>
+    this.runHistoryAction(id, async () => {
+      await deleteChat(id)
+      message.success('Chat deleted from history')
+    })
+
+  // run History ACTION on stored chat ID unless another page owns it, since
+  // that owner's next save would rewrite the record over the action
+  runHistoryAction = async (id: string, action: () => Promise<void>) => {
+    if (await this.runOnUnownedChat(id, action)) return
+    message.warning(CHAT_OWNED_ELSEWHERE_NOTICE)
+  }
+
+  // run ACTION on chat ID while no other page owns it; resolves false without
+  // running it otherwise. This page's own chat needs no lock request: as its
+  // owner the page holds that lock already
+  runOnUnownedChat = async (id: string, action: () => Promise<void>): Promise<boolean> => {
+    let ran: boolean
+    if (id !== this.state.chatId) {
+      ran = await runWithChatLock(id, action)
+    } else if (this.state.access === 'owner') {
+      await action()
+      ran = true
+    } else {
+      // a viewer page, or one whose lock request is pending: another page can own the chat
+      ran = false
+    }
+    return ran
   }
 
   // show the Rename dialog over the panel; OK stays off while the title is blank
@@ -696,6 +794,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   }
 
   render() {
+    // a viewer page, or one whose lock request is pending, shows its chat read-only
+    const readOnly = this.state.access !== 'owner'
     return (
       <>
         <div className="ai-chat">
@@ -772,9 +872,11 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
           ) : null}
         </div>
         <div className="chat-footer">
+          {this.state.access === 'viewer' ? <Alert className="chat-read-only" type="info" showIcon message={CHAT_OWNED_ELSEWHERE_NOTICE} /> : null}
           <Input.TextArea
             className="chat-input"
             aria-label="Message AI"
+            disabled={readOnly}
             placeholder="Ask anything or describe a task…"
             autoSize={{ minRows: 1, maxRows: 6 }}
             value={this.state.aiPromptText}
@@ -795,12 +897,13 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                 {
                   key: 'new',
                   label: this.state.processRunning ? 'New chat (stops the current run)' : 'New chat',
+                  disabled: readOnly,
                   onClick: () => this.newChat()
                 },
                 {
                   key: 'clear',
                   label: 'Clear chat',
-                  disabled: this.state.conversation.length === 0,
+                  disabled: this.state.conversation.length === 0 || readOnly,
                   onClick: () => this.clearChat()
                 },
                 {
@@ -825,12 +928,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                       {
                         key: `${record.id}:rename`,
                         label: 'Rename',
+                        disabled: record.id === this.state.chatId && readOnly,
                         onClick: () => this.setState({ chatRename: { id: record.id, title: record.title } })
                       },
                       {
                         key: `${record.id}:delete`,
                         label: 'Delete',
                         danger: true,
+                        disabled: record.id === this.state.chatId && readOnly,
                         onClick: () => void this.deleteStoredChat(record.id)
                       }
                     ]
@@ -848,7 +953,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
               </Button>
             </Dropdown>
             <div className="chat-model-control">
-              {!this.state.debugProviderChoice && !isFreeTierConsentPending(this.props.config) && <AIEnginePicker config={this.props.config} updateConfig={this.props.updateConfig} disabled={this.state.processRunning} />}
+              {!this.state.debugProviderChoice && !isFreeTierConsentPending(this.props.config) && <AIEnginePicker config={this.props.config} updateConfig={this.props.updateConfig} disabled={this.state.processRunning || readOnly} />}
             </div>
             {this.state.processRunning ? (
               <Tooltip title="Stop">
@@ -863,7 +968,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                   aria-label="Send message"
                   shape="circle"
                   type="primary"
-                  disabled={this.state.aiPromptText.trim() === ''}
+                  disabled={this.state.aiPromptText.trim() === '' || readOnly}
                   onClick={() => {
                     this.send()
                   }}
