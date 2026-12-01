@@ -1,3 +1,5 @@
+@import '../../../../styles/common.scss';
+
 // AI chat tab layout: the tab pane (.full-height-pane) is a flex column that
 // fills the tab area — conversation scrolls, the composer is pinned below.
 
@@ -244,14 +246,7 @@
 
       > .ant-tabs-tabpane {
         flex: 1;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-
-        // keep antd's hiding of the inactive pane
-        &.ant-tabs-tabpane-hidden {
-          display: none;
-        }
+        @include full-height-tab-pane();
       }
     }
   }
