@@ -37,6 +37,10 @@ const chatDb = new Dexie('uiv-ai-chat')
 chatDb.version(1).stores({ chats: 'id,updatedAt' })
 const chatTable: Table<ChatRecord, string> = chatDb.table('chats')
 
+// What the owner page of a chat tells the chat's viewer pages: it saved the
+// chat, or its run status changed, null once the run settles.
+export type ChatNotice = { kind: 'saved' } | { kind: 'status'; status: string | null }
+
 export const CHAT_TITLE_MAX_LENGTH = 60
 
 // Name a chat after its first prompt. A chat started by a panel notice rather
@@ -53,10 +57,11 @@ const titleTranscript = (transcript: ConversationItem[]): string => {
 /**
  * Store the transcript and model context of chat `id`. The first save names
  * the chat and stamps its creation time; later saves keep both, so a title
- * set elsewhere survives the next message.
+ * set elsewhere survives the next message. Once stored, the chat's viewer
+ * pages hear of the save.
  */
-export const saveChat = (id: string, transcript: ConversationItem[], agent: AgentHistory): Promise<void> =>
-  chatDb.transaction('rw', chatTable, async () => {
+export const saveChat = async (id: string, transcript: ConversationItem[], agent: AgentHistory): Promise<void> => {
+  await chatDb.transaction('rw', chatTable, async () => {
     const stored = await chatTable.get(id)
     const updatedAt = Date.now()
     if (stored === undefined) {
@@ -65,6 +70,8 @@ export const saveChat = (id: string, transcript: ConversationItem[], agent: Agen
       await chatTable.put({ ...stored, updatedAt, transcript, agent })
     }
   })
+  announceChat(id, { kind: 'saved' })
+}
 
 /** Read chat `id`; undefined when no chat with that id is stored. */
 export const getChat = (id: string): Promise<ChatRecord | undefined> => chatTable.get(id)
@@ -105,9 +112,28 @@ export const cloneChat = (id: string): Promise<string> =>
 // every other page showing it is a read-only viewer.
 export type ChatAccess = 'owner' | 'viewer'
 
-// Name the Web Locks lock that marks chat `id` as owned. The browser shares
-// it across every page of the extension and releases it when its page exits.
-const chatLockName = (id: string): string => `uiv-chat:${id}`
+// Name the Web Locks lock that marks chat `id` as owned, and the broadcast
+// channel its owner page talks to its viewer pages on. The browser shares
+// both across every page of the extension and releases the lock when its
+// page exits.
+const chatScopeName = (id: string): string => `uiv-chat:${id}`
+
+/** Deliver `notice` to every other page listening on chat `id`. */
+export const announceChat = (id: string, notice: ChatNotice): void => {
+  const channel = new BroadcastChannel(chatScopeName(id))
+  channel.postMessage(notice)
+  channel.close()
+}
+
+/**
+ * Pass each notice another page announces on chat `id` to `onNotice`, until
+ * the returned function stops listening.
+ */
+export const watchChat = (id: string, onNotice: (notice: ChatNotice) => void): (() => void) => {
+  const channel = new BroadcastChannel(chatScopeName(id))
+  channel.onmessage = (event: MessageEvent<ChatNotice>) => onNotice(event.data)
+  return () => channel.close()
+}
 
 /**
  * Take ownership of chat `id` unless another page holds it. Resolves 'owner'
@@ -117,7 +143,7 @@ const chatLockName = (id: string): string => `uiv-chat:${id}`
 export const acquireChatLock = (id: string, release: Promise<void>): Promise<ChatAccess> =>
   new Promise<ChatAccess>((resolve, reject) => {
     navigator.locks
-      .request(chatLockName(id), { ifAvailable: true }, (lock) => {
+      .request(chatScopeName(id), { ifAvailable: true }, (lock) => {
         let held: Promise<void> | undefined
         if (lock === null) {
           resolve('viewer')
@@ -137,7 +163,7 @@ export const acquireChatLock = (id: string, release: Promise<void>): Promise<Cha
  * resolves or the page exits; the returned promise settles with that release.
  */
 export const waitForChatLock = (id: string, onGrant: () => Promise<void>): Promise<void> =>
-  navigator.locks.request(chatLockName(id), onGrant)
+  navigator.locks.request(chatScopeName(id), onGrant)
 
 /**
  * Run `action` on chat `id` while holding its lock, so no owner page rewrites
@@ -145,7 +171,7 @@ export const waitForChatLock = (id: string, onGrant: () => Promise<void>): Promi
  * page owns the chat.
  */
 export const runWithChatLock = (id: string, action: () => Promise<void>): Promise<boolean> =>
-  navigator.locks.request(chatLockName(id), { ifAvailable: true }, async (lock) => {
+  navigator.locks.request(chatScopeName(id), { ifAvailable: true }, async (lock) => {
     let ran: boolean
     if (lock === null) {
       ran = false
