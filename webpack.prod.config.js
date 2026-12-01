@@ -16,6 +16,23 @@ var distDir = (function () {
   }
 })()
 
+// Identify the Firefox build by add-on ID: the store add-on ID unless
+// FIREFOX_ADDON_ID names another, which a separately signed build needs since
+// addons.mozilla.org signs only IDs its account owns. The dev-browser check
+// (FIREFOX_ADDON_ID in detect.ts) treats the resolved ID as a regular install.
+var firefoxAddonId = (function () {
+  var override = process.env.FIREFOX_ADDON_ID
+  var addonId
+  if (override === undefined) {
+    addonId = 'kantu@a9t9.com'
+  } else if (override === '') {
+    throw new Error('FIREFOX_ADDON_ID is set but empty: unset it to build with the store add-on ID, or set it to an add-on ID')
+  } else {
+    addonId = override
+  }
+  return addonId
+})()
+
 // Resolve the @macro-agent-prompt alias at build time: the full prompt when
 // its private file is present, the basic prompt otherwise. PUBLIC_BUILD=1
 // forces the basic prompt so store releases match the open-source copy.
@@ -205,7 +222,7 @@ module.exports = {
 
           manifestJson['browser_specific_settings'] = {
             gecko: {
-              id: 'kantu@a9t9.com',
+              id: firefoxAddonId,
               strict_min_version: '115.0'			
             }
           }
@@ -253,7 +270,8 @@ module.exports = {
           fs.readdirSync(path.join('extension', 'preinstall', 'vision'))
           .map(fileName => `preinstall/vision/${fileName}`)
         )
-      })()
+      })(),
+      'FIREFOX_ADDON_ID': JSON.stringify(firefoxAddonId)
     })
   ],
   devtool: 'inline-source-map'
