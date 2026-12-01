@@ -68,8 +68,8 @@ class McpBridgeClient {
   // user's bridge, but on a dev rig it is pure friction. 'development'
   // installType = unpacked/temporarily-loaded extension (Chrome for
   // Testing rigs, web-ext, load-unpacked), and a Firefox version with a
-  // 'b' suffix = Developer Edition / Beta channel. Regular store installs
-  // in end-user browsers keep requiring the token.
+  // 'b' suffix = Developer Edition / Beta channel. Regular store or signed
+  // installs in end-user browsers keep requiring the token.
   private devBrowser = false
   private currentCallId: string | null = null
   // MCP client behind the bridge, from hello_ok (null on pre-1.7.9 bridges)

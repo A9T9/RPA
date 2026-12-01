@@ -29,7 +29,7 @@ import {
   uivInstallHeader
 } from '@/services/ai/uivision_free_tier'
 import { isDevTestBrowser, testMcpBridge, probeBridgeConnections } from '@/services/mcp_bridge'
-import { normalizeApiKey } from '@/services/ai/computer_use/service'
+import { getAIProviderConfig, normalizeApiKey } from '@/services/ai/computer_use/service'
 
 // One-line installer for the MCP bridge (shown with a Copy button in the
 // bridge settings). `--setup` writes the server entry into every MCP client
@@ -236,13 +236,13 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
 
     try {
       if (provider === 'anthropic') {
-        const anthropicAPIKey = normalizeApiKey(this.props.config.anthropicAPIKey || '')
-        if (!anthropicAPIKey) {
+        const providerConfig = getAIProviderConfig()
+        if (!providerConfig.apiKey) {
           message.error(NO_ANTHROPIC_API_KEY_ERROR)
           return
         }
 
-        const anthropicService = new AnthropicService(anthropicAPIKey)
+        const anthropicService = new AnthropicService(providerConfig.apiKey, providerConfig.baseURL)
         const response = await anthropicService.getPromptResponse(this.state.prompt)
         this.setState({ promptResponse: response, error: '' })
         return
@@ -400,16 +400,27 @@ class AITab extends React.Component<AiTabProps, AiTabAppState> {
         )}
 
         {provider === 'anthropic' && (
-          <div className="ai-settings-item">
-            <span className="label-text">Model:</span>
-            <AutoComplete
-              style={{ minWidth: 420 }}
-              value={this.props.config.anthropicModel || ANTHROPIC.COMPUTER_USE_MODEL}
-              options={ANTHROPIC_MODEL_OPTIONS}
-              onChange={(val: string) => onConfigChange('anthropicModel', val)}
-              placeholder="Pick a model or type any Anthropic model id"
-            />
-          </div>
+          <>
+            <div className="ai-settings-item">
+              <span className="label-text">Model:</span>
+              <AutoComplete
+                style={{ minWidth: 420 }}
+                value={this.props.config.anthropicModel || ANTHROPIC.COMPUTER_USE_MODEL}
+                options={ANTHROPIC_MODEL_OPTIONS}
+                onChange={(val: string) => onConfigChange('anthropicModel', val)}
+                placeholder="Pick a model or type any Anthropic model id"
+              />
+            </div>
+            <div className="ai-settings-item">
+              <span className="label-text">Base URL:</span>
+              <Input
+                type="text"
+                placeholder={ANTHROPIC.DEFAULT_BASE_URL}
+                value={this.props.config.anthropicBaseURL || ''}
+                onChange={(e) => onConfigChange('anthropicBaseURL', e.target.value)}
+              />
+            </div>
+          </>
         )}
 
         {provider === 'openrouter' && (
