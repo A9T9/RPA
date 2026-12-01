@@ -8,17 +8,17 @@ import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import { State } from '@/reducers/state'
 import './ai-chat.scss'
-import { ConversationImage, ConversationItem, Sender } from './ai_conversation'
+import { ChatRecord, ConversationImage, ConversationItem, Sender, getChat, listChats, saveChat } from './ai_conversation'
 import { registerChatForBridge } from './bridge_hook'
 
 import { getVarsInstance } from '@/common/variables'
 import { captureScreenShot } from '@/modules/helper'
 import { getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { isFreeTierConsentPending } from '@/services/ai/uivision_free_tier'
-import { MacroAgentService } from '@/services/ai/macro_agent/service'
+import { AgentHistory, MacroAgentService } from '@/services/ai/macro_agent/service'
 import { ComputerUseMessageType } from '@/services/ai/computer_use/model'
 import { MacroResultStatus } from '@/services/kv_data/macro_extra_data'
-import { Button, Dropdown, Input, Tooltip } from 'antd'
+import { Button, Dropdown, Input, Tooltip, message } from 'antd'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 // Deep-path imports keep webpack from bundling the whole icon set (tree-shaking
 // is disabled by the CommonJS babel transform in webpack.prod.config.js)
@@ -37,6 +37,10 @@ interface AiChatState {
   // true right after the free-tier opt-in — greets once in the welcome screen
   freeTierJustChosen: boolean
   debugProviderChoice: boolean
+  // id of the chat this panel shows and saves under
+  chatId: string
+  // saved chats for the History submenu, read when the actions menu opens
+  chatHistory: ChatRecord[]
 }
 
 interface AiChatStateProps {
@@ -131,6 +135,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // so an abandoned run resolving late cannot flip processRunning or drop an
   // error message into the fresh conversation
   runSeq = 0
+  // model context of the last finished turn, saved with every transcript
+  // change, so a stored chat never holds a turn still in flight
+  agentSnapshot: AgentHistory
   // fixed per mount so the randomly picked creation chip in the welcome
   // screen doesn't change on every re-render
   welcomeChipSeed = Math.random()
@@ -142,6 +149,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     super(props)
     this.conversationRef = React.createRef<HTMLDivElement>()
     this.appendMessage = this.appendMessage.bind(this)
+    this.agentSnapshot = this.getMacroAgentService().exportHistory()
   }
 
   state: AiChatState = {
@@ -150,7 +158,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     aiPromptText: ``,
     statusText: '',
     debugProviderChoice: window.location.hash === '#debugbluebutton',
-    freeTierJustChosen: false
+    freeTierJustChosen: false,
+    chatId: crypto.randomUUID(),
+    chatHistory: []
   }
 
   // entry point for other parts of the app ("Fix with AI" in the status bar):
@@ -311,8 +321,22 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
           image
         }
       ]
-    }))
+    }), this.storeChat)
     // scrolling happens in componentDidUpdate (stick-to-bottom)
+  }
+
+  // save under the open chat id after each transcript change and run settle;
+  // loading a chat calls none of those, so opening one leaves its updatedAt
+  // and History position unchanged
+  storeChat = () => {
+    void saveChat(this.state.chatId, this.state.conversation, this.agentSnapshot)
+  }
+
+  // keep the model context of the turn that just settled and save it with
+  // the transcript
+  recordAgentHistory = () => {
+    this.agentSnapshot = this.getMacroAgentService().exportHistory()
+    this.storeChat()
   }
 
   send = async (prompt_?: string) => {
@@ -359,12 +383,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         if (runSeq !== this.runSeq) return
         this.running = false
         this.setState({ processRunning: false, statusText: '' })
+        this.recordAgentHistory()
       })
       .catch((error) => {
         if (runSeq !== this.runSeq) return
         console.log('error:>> ', error)
         this.running = false
         this.setState({ processRunning: false, statusText: '' })
+        this.recordAgentHistory()
         this.addConversation('Error', error.message, true)
       })
   }
@@ -374,18 +400,49 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     this.setState({ processRunning: false, statusText: '' })
   }
 
+  // orphan the run in flight: its late resolve or reject sees a stale runSeq
+  // and leaves the panel alone
+  abandonRun = () => {
+    this.running = false
+    this.runSeq++
+    this.setState({ processRunning: false, statusText: '' })
+  }
+
   // works during a run too: the click means "abandon this run and start
   // fresh" — the service's generation bump silences whatever is still in
   // flight (API response, remaining tool calls)
   newChat = () => {
-    this.running = false
-    this.runSeq++
+    this.abandonRun()
     this.getMacroAgentService().createNewChat()
-    this.setState({
-      conversation: [],
-      processRunning: false,
-      statusText: ''
-    })
+    this.agentSnapshot = this.getMacroAgentService().exportHistory()
+    this.setState({ chatId: crypto.randomUUID(), conversation: [] })
+  }
+
+  // show a saved chat and hand its model context to the agent; like newChat
+  // it abandons a run in flight
+  openChat = (record: ChatRecord) => {
+    this.abandonRun()
+    this.getMacroAgentService().importHistory(record.agent)
+    this.agentSnapshot = record.agent
+    this.setState({ chatId: record.id, conversation: record.transcript })
+  }
+
+  // History click: read the chat fresh, since another panel page can have
+  // saved it after the menu listed it
+  openStoredChat = async (id: string) => {
+    const record = await getChat(id)
+    if (record === undefined) {
+      message.warning(`Chat ${id} is no longer in history`)
+    } else {
+      this.openChat(record)
+    }
+  }
+
+  // read the History entries each time the chat actions menu opens
+  onChatActionsOpenChange = async (open: boolean) => {
+    // closing the menu keeps the entries it listed
+    if (!open) return
+    this.setState({ chatHistory: await listChats() })
   }
 
   // wipe only the visible transcript — the agent keeps its session/context
@@ -393,7 +450,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   clearChat = () => {
     this.setState({
       conversation: []
-    })
+    }, this.storeChat)
   }
 
   chooseFreeTier = () => {
@@ -649,14 +706,32 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
             }}
           />
           <div className="chat-actions">
-            <Dropdown trigger={['click']} placement="topLeft" menu={{
+            <Dropdown trigger={['click']} placement="topLeft" onOpenChange={this.onChatActionsOpenChange} menu={{
               items: [
                 { key: 'new', label: this.state.processRunning ? 'New chat (stops the current run)' : 'New chat' },
-                { key: 'clear', label: 'Clear chat', disabled: this.state.conversation.length === 0 }
+                { key: 'clear', label: 'Clear chat', disabled: this.state.conversation.length === 0 },
+                {
+                  key: 'history',
+                  label: this.state.processRunning ? 'History (stops the current run)' : 'History',
+                  disabled: this.state.chatHistory.length === 0,
+                  children: this.state.chatHistory.map((record) => ({
+                    key: record.id,
+                    label: record.title,
+                    disabled: record.id === this.state.chatId
+                  }))
+                }
               ],
-              onClick: ({ key }) => {
-                if (key === 'new') this.newChat()
-                if (key === 'clear') this.clearChat()
+              // keyPath runs from the clicked entry up to its submenu
+              onClick: ({ key, keyPath }) => {
+                if (keyPath[1] === 'history') {
+                  void this.openStoredChat(key)
+                } else if (key === 'new') {
+                  this.newChat()
+                } else if (key === 'clear') {
+                  this.clearChat()
+                } else {
+                  throw new Error(`chat actions menu has no handler for key '${key}'`)
+                }
               }
             }}>
               <Button

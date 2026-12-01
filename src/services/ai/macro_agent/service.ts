@@ -138,6 +138,14 @@ const detectXModuleStatus = async (): Promise<string> => {
   }
 }
 
+// Model context of one chat: the provider-format history plus the sampling
+// key it was built under, so a chat reopened on another provider or model
+// starts a fresh history the way a provider switch does.
+export interface AgentHistory {
+  samplingKey: string
+  messages: any[]
+}
+
 export interface MacroAgentServiceParams {
   // the optional 4th argument carries a vision image a tool just created, so
   // the chat can show the crop and not just its file name
@@ -176,10 +184,28 @@ export class MacroAgentService {
   }
 
   createNewChat = () => {
-    this.generation++
+    this.abandonTurn()
     this.messages = []
-    // the abandoned turn skips its own unmark (it lost the generation), so
-    // the tab marker is cleared here
+  }
+
+  /** Copy the model context so later turns leave the copy unchanged. */
+  exportHistory = (): AgentHistory => ({
+    samplingKey: this.samplingKey,
+    messages: structuredClone(this.messages)
+  })
+
+  /** Replace the model context with a saved chat's, abandoning the turn in flight. */
+  importHistory = (history: AgentHistory): void => {
+    this.abandonTurn()
+    this.messages = structuredClone(history.messages)
+    this.samplingKey = history.samplingKey
+  }
+
+  // orphan the turn in flight: it loses the generation, so it stops logging
+  // and pushing history; it also skips its own unmark, so the tab marker is
+  // cleared here
+  private abandonTurn = () => {
+    this.generation++
     csIpc.ask('PANEL_AI_TAB_MARK', { marked: false }).catch(() => {})
   }
 
