@@ -677,6 +677,10 @@ class McpBridgeClient {
             reply({ text: 'Error: the AI Chat pane did not mount — is the side panel open?', isError: true })
             break
           }
+          if (chat.access() !== 'owner') {
+            reply({ text: 'Error: this chat is read-only here because another tab owns it. Open another chat from History in this panel, or close the owner tab.', isError: true })
+            break
+          }
           const wantsNewChat = !!(call.args && call.args.new_chat)
           if (chat.running() && !wantsNewChat) {
             reply({ text: 'Error: a chat run is already in progress — poll get_chat until running:false, or pass new_chat:true to abandon it.', isError: true })
