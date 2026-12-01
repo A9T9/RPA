@@ -8,8 +8,9 @@ import { Actions as simpleActions } from '@/actions/simple_actions'
 import { State } from '@/reducers/state'
 import './ai-chat.scss'
 import {
-  CHAT_TITLE_MAX_LENGTH, ChatAccess, ChatRecord, ConversationImage, ConversationItem, Sender,
-  acquireChatLock, cloneChat, deleteChat, getChat, listChats, renameChat, runWithChatLock, saveChat, waitForChatLock
+  CHAT_TITLE_MAX_LENGTH, ChatAccess, ChatNotice, ChatRecord, ConversationImage, ConversationItem, Sender,
+  acquireChatLock, announceChat, cloneChat, deleteChat, getChat, listChats, renameChat, runWithChatLock, saveChat,
+  waitForChatLock, watchChat
 } from './ai_conversation'
 import { registerChatForBridge } from './bridge_hook'
 import { chatIdFromLocation, writeChatIdToLocation } from './ai_chat_location'
@@ -54,6 +55,9 @@ interface AiChatState {
   // whether this page owns chatId or views it read-only while another page
   // owns it; null while the lock request for chatId is pending
   access: ChatAccess | null
+  // run status the owner page of chatId last announced to this viewer page;
+  // null while that page runs nothing or before its first notice
+  ownerStatus: string | null
   // saved chats for the History submenu, read when the actions menu opens
   chatHistory: ChatRecord[]
   // History entry being retitled in the Rename dialog; null while the dialog is closed
@@ -146,6 +150,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // sequence of this page's chat claims: each claim and the unmount advance
   // it, so a lock request settling for an ended claim sees a stale value
   chatClaimSeq = 0
+  // stop following the owner page's notices for the chat this viewer page
+  // shows; each viewer claim replaces it
+  stopWatchingChat: () => void = () => undefined
 
   constructor(props: AiChatStateProps) {
     super(props)
@@ -163,6 +170,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     freeTierJustChosen: false,
     chatId: chatIdFromLocation(),
     access: null,
+    ownerStatus: null,
     chatHistory: [],
     chatRename: null,
     chatPane: 'chat'
@@ -218,6 +226,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     // queued grant for this page go as it arrives
     this.chatClaimSeq++
     this.releaseChatLock()
+    this.stopWatchingChat()
   }
 
   // mount restore and takeover: show the stored chat the page is bound to. An
@@ -228,12 +237,13 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     this.openChat(record)
   }
 
-  // take the lock on chat ID for this page, ending the hold on the chat it
-  // showed before; the lock request settles in showChatAccess
+  // take the lock on chat ID for this page, ending the hold on, or the watch
+  // of, the chat it showed before; the lock request settles in showChatAccess
   claimChat = async (id: string) => {
     this.releaseChatLock()
+    this.stopWatchingChat()
     const claimSeq = ++this.chatClaimSeq
-    this.setState({ access: null })
+    this.setState({ access: null, ownerStatus: null })
     this.showChatAccess(claimSeq, id, await acquireChatLock(id, this.holdChatLock()))
   }
 
@@ -246,7 +256,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
 
   // apply the ACCESS claim CLAIMSEQ on chat ID won. A chat switch or the
   // unmount, made while the request was pending, already ended that claim's
-  // hold. A viewer page queues to take the chat over once its owner lets go
+  // hold. A viewer page follows the owner page's notices and queues to take
+  // the chat over once its owner lets go
   showChatAccess = (claimSeq: number, id: string, access: ChatAccess) => {
     if (claimSeq !== this.chatClaimSeq) return
     this.setState({ access })
@@ -255,6 +266,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         // the lock stays held until releaseChatLock runs
         break
       case 'viewer':
+        this.stopWatchingChat = watchChat(id, (notice) => this.applyChatNotice(claimSeq, notice))
         void waitForChatLock(id, () => this.takeOverChat(claimSeq, id))
         break
     }
@@ -274,8 +286,60 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // owner page saved; a claim ended during the read already let this lock go
   ownTakenOverChat = (claimSeq: number, record: ChatRecord | undefined) => {
     if (claimSeq !== this.chatClaimSeq) return
-    this.setState({ access: 'owner' })
+    this.stopWatchingChat()
+    this.setState({ access: 'owner', ownerStatus: null })
     this.showBoundChat(record)
+  }
+
+  // notice from the owner page of the chat this viewer page shows under claim
+  // CLAIMSEQ: reload the record it saved, or show its run status; a claim
+  // ended by a chat switch or the unmount ignores it
+  applyChatNotice = (claimSeq: number, notice: ChatNotice) => {
+    if (claimSeq !== this.chatClaimSeq) return
+    switch (notice.kind) {
+      case 'saved':
+        void getChat(this.state.chatId).then((record) => this.showWatchedChat(claimSeq, record))
+        break
+      case 'status':
+        this.setState({ ownerStatus: notice.status })
+        break
+    }
+  }
+
+  // show RECORD, the copy the owner page saved, unless claim CLAIMSEQ ended
+  // during the read
+  showWatchedChat = (claimSeq: number, record: ChatRecord | undefined) => {
+    if (claimSeq !== this.chatClaimSeq) return
+    this.showBoundChat(record)
+  }
+
+  // status bar text of this page's own run; null while it runs none
+  ownRunStatus = (): string | null => {
+    let status: string | null
+    if (!this.state.processRunning) {
+      status = null
+    } else if (this.state.statusText === '') {
+      status = 'Working'
+    } else {
+      status = this.state.statusText
+    }
+    return status
+  }
+
+  // status bar text: a viewer page shows the run of the page owning its chat,
+  // any other page its own run; null while no run is in progress
+  runStatusText = (): string | null => {
+    let status: string | null
+    switch (this.state.access) {
+      case 'viewer':
+        status = this.state.ownerStatus
+        break
+      case 'owner':
+      case null:
+        status = this.ownRunStatus()
+        break
+    }
+    return status
   }
 
   // "Open AI settings" links: settings live on the options page — one
@@ -292,6 +356,11 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     if (prevState.chatId !== this.state.chatId) {
       writeChatIdToLocation(this.state.chatId)
       void this.claimChat(this.state.chatId)
+    }
+
+    // an owner page's run status change reaches the viewer pages of its chat
+    if (this.state.access === 'owner' && (prevState.processRunning !== this.state.processRunning || prevState.statusText !== this.state.statusText)) {
+      announceChat(this.state.chatId, { kind: 'status', status: this.ownRunStatus() })
     }
 
     // auto-scroll on every new message — and again when the chat tab comes
@@ -640,10 +709,10 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
               )
             })}
           </div>
-          {this.state.processRunning ? (
+          {this.runStatusText() !== null ? (
             <div className="ai-status-bar">
               <span className="ai-status-spinner" />
-              <span className="ai-status-text">{this.state.statusText || 'Working'}</span>
+              <span className="ai-status-text">{this.runStatusText()}</span>
             </div>
           ) : null}
         </div>
