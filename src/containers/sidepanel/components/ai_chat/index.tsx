@@ -1,5 +1,4 @@
 import AIEnginePicker from '@/components/ai_engine_picker'
-import { isXModuleOcrAvailable } from '@/modules/ocr'
 import React from 'react'
 import { connect } from 'react-redux'
 import { bindActionCreators, Dispatch } from 'redux'
@@ -14,15 +13,14 @@ import {
 } from './ai_conversation'
 import { registerChatForBridge } from './bridge_hook'
 import { chatIdFromLocation, writeChatIdToLocation } from './ai_chat_location'
-import { openImageFullSize, renderInlineMarkdown, visionImageStyle } from './ai_chat_message_render'
+import { AiChatMessageItem } from './ai_chat_message_render'
+import { AiChatProviderChoice, AiChatWelcome } from './ai_chat_welcome'
 
 import { getVarsInstance } from '@/common/variables'
 import { captureScreenShot } from '@/modules/helper'
-import { getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { isFreeTierConsentPending } from '@/services/ai/uivision_free_tier'
 import { AgentHistory, MacroAgentService } from '@/services/ai/macro_agent/service'
 import { ComputerUseMessageType } from '@/services/ai/computer_use/model'
-import { MacroResultStatus } from '@/services/kv_data/macro_extra_data'
 import { Alert, Button, Dropdown, Input, Modal, Tooltip, message } from 'antd'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 // Deep-path imports keep webpack from bundling the whole icon set (tree-shaking
@@ -59,7 +57,7 @@ interface AiChatState {
   chatRename: ChatTitleDraft | null
 }
 
-interface AiChatStateProps {
+export interface AiChatStateProps {
   config: { [key: string]: any }
   editing: { script?: string; commands: any[]; meta: { src: null | { id: string; name: string } } }
   ui?: { [key: string]: any }
@@ -565,156 +563,6 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     this.setState({ freeTierJustChosen: true })
   }
 
-  // one-time AI setup choice, shown until the user picks the free tier here
-  // or a provider in Settings > AI (both save config.aiProvider). Doubles as
-  // the privacy consent for the free tier — see isFreeTierConsentPending.
-  renderProviderChoice = () => (
-    <div className="ai-welcome">
-      <div className="ai-setup-card">
-        {this.state.debugProviderChoice && <Button size="small" onClick={this.dismissDebugProviderChoice}>Close preview</Button>}
-        <p>
-          <strong>One-time setup: choose your AI</strong>
-        </p>
-        <p>
-          Ui.Vision is built for 100% local operation - you can connect your own AI (local, or with your API key)
-          in the settings at any time. Because local AI takes some setup and a fast machine, we offer a free
-          Ui.Vision AI service.
-        </p>
-        <p>
-          If you use it, your chat content (including screenshots) is sent to our server only to compute the AI
-          answer. We do not store this content on our server. Selecting the Free Plan turns on basic extension
-          usage statistics. You can review them or turn them off anytime in Settings &gt; Advanced &gt; Privacy.
-        </p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', margin: '10px 0' }}>
-          <Button type="primary" onClick={this.chooseFreeTier} style={{ height: 'auto', whiteSpace: 'normal', padding: '8px 15px' }}>
-            Use Ui.Vision AI - free, no setup needed
-          </Button>
-          <Button onClick={this.openAiSettings} style={{ height: 'auto', whiteSpace: 'normal', padding: '8px 15px' }}>I use my own AI - open settings</Button>
-        </div>
-        <p>Either way, the created macros run 100% locally in this browser extension.</p>
-      </div>
-    </div>
-  )
-
-  // empty-chat welcome: what the assistant does, one-click example prompts,
-  // and — if the configured provider has no API key yet — a setup hint shown
-  // BEFORE the first send can fail on the missing key
-  renderWelcome = () => {
-    const providerConfig = getAIProviderConfig()
-    const needsApiKey = providerConfig.provider !== 'local' && !providerConfig.apiKey
-
-    // context-aware starter prompts: with a macro loaded the chips work ON
-    // that macro (fix / explain / extend); without one they show what the
-    // assistant can create. Clicking sends directly.
-    const { editing } = this.props
-    const src = editing && editing.meta ? editing.meta.src : null
-    const hasCommands = !!(editing && editing.commands && editing.commands.length)
-    const macroLoaded = !!(src || hasCommands)
-    const macroName = src && src.name ? src.name : 'unsaved macro'
-
-    // did the loaded macro's last run fail? (same per-macro status the file
-    // tree and status bar use)
-    const extra = src && src.id && this.props.macrosExtra ? this.props.macrosExtra[src.id] : null
-    const lastRunFailed = !!(extra && (extra.status === MacroResultStatus.Error || extra.status === MacroResultStatus.ErrorInSub))
-    const logs = this.props.logs || []
-    const lastError = logs
-      .slice()
-      .reverse()
-      .find((log: any) => log.type === 'error' && !(log.options && log.options.ignored))
-    const lastErrorText = lastError && typeof lastError.text === 'string' ? lastError.text : null
-
-    const creationPrompts = [
-      {
-        label: 'Search Wikipedia for "Solar cell"',
-        prompt: 'Search Wikipedia for "Solar cell".'
-      },
-      {
-        label: 'Extract GitHub stars to CSV',
-        prompt:
-          'Extract the star count from https://github.com/A9T9/RPA and save it to a csv file with a date/time stamp.'
-      },
-      {
-        label: 'Fill the Ui.Vision contact form with test data',
-        prompt:
-          'Fill out the Ui.Vision contact form with funny test data and submit it. Use subject [AI Test] so the team can filter these out.'
-      },
-      {
-        label: 'Download the 3 XModules (Win, Mac, Linux)',
-        prompt: 'Download the 3 Ui.Vision XModules (Win, Mac, Linux) from https://ui.vision/rpa/x/download'
-      },
-      {
-        label: 'Run OCR on the Ui.Vision logo at ocr.space',
-        prompt: 'Go to ocr.space and run OCR on https://ui.vision/content/images/ui.vision.logo2.webp'
-      },
-      {
-        label: 'What can you automate?',
-        prompt: 'What kinds of tasks can you automate for me? Give a few concrete examples.'
-      }
-    ]
-
-    const examplePrompts = macroLoaded
-      ? [
-          lastRunFailed
-            ? {
-                label: `Fix the last error (${macroName})`,
-                prompt: `My macro "${macroName}" failed${lastErrorText ? ` with this error:\n${lastErrorText}` : ''}.\n\nPlease fix the current macro.`
-              }
-            : {
-                label: `Run again (${macroName})`,
-                runAgain: true
-              },
-          {
-            label: 'Explain the current macro',
-            prompt: 'Explain what the current macro does, step by step, in simple terms.'
-          },
-          // keep one creation example so "build something new" stays visible —
-          // randomly drawn from the pool (minus the informational last entry)
-          creationPrompts[Math.floor(this.welcomeChipSeed * (creationPrompts.length - 1))]
-        ]
-      : creationPrompts
-
-    return (
-      <div className="ai-welcome">
-        {this.state.freeTierJustChosen ? (
-          <p>
-            <strong>Great — you are all set!</strong> What macro should we create?
-          </p>
-        ) : null}
-        <p>
-          Tell the AI what to automate. It builds the macro in the editor, runs it and fixes it until it works. Try an
-          example:
-        </p>
-        <div className="ai-example-prompts">
-          {examplePrompts.map((p: { label: string; prompt?: string; disabled?: boolean; runAgain?: boolean }) => (
-            <button
-              key={p.label}
-              className="ai-example-prompt"
-              disabled={!!p.disabled}
-              onClick={() => p.runAgain ? window.dispatchEvent(new Event('uiv-play-current-macro')) : this.send(p.prompt || p.label)}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        {needsApiKey ? (
-          <p className="ai-key-hint">
-            One-time setup: add a {providerConfig.label} API key first —{' '}
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault()
-                this.openAiSettings()
-              }}
-            >
-              open AI settings
-            </a>
-            .
-          </p>
-        ) : null}
-      </div>
-    )
-  }
-
   render() {
     // a viewer page, or one whose lock request is pending, shows its chat read-only
     const readOnly = this.state.access !== 'owner'
@@ -723,66 +571,13 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         <div className="ai-chat">
           <div ref={this.conversationRef} className="ai-conversation" onScroll={this.onConversationScroll}>
             {(this.state.debugProviderChoice || isFreeTierConsentPending(this.props.config))
-              ? this.renderProviderChoice()
+              ? <AiChatProviderChoice showClosePreview={this.state.debugProviderChoice} onClosePreview={this.dismissDebugProviderChoice} onChooseFreeTier={this.chooseFreeTier} onOpenSettings={this.openAiSettings} />
               : this.state.conversation.length === 0
-                ? this.renderWelcome()
+                ? <AiChatWelcome editing={this.props.editing} macrosExtra={this.props.macrosExtra} logs={this.props.logs} welcomeChipSeed={this.welcomeChipSeed} freeTierJustChosen={this.state.freeTierJustChosen} onSend={this.send} onOpenSettings={this.openAiSettings} />
                 : null}
             {!this.state.debugProviderChoice && this.state.conversation.map((item, i) => {
               return (
-                <div className="ai-conversation-item" key={i}>
-                  <div
-                    className={`${item.sender === 'Error' ? 'sender-error' : item.sender === 'You' ? 'sender-you' : item.sender === 'AI' ? 'sender-ai' : 'sender-action'}`}
-                  >
-                    <span className="sender">{`${item.sender}: `}</span>
-                    {item.sender === 'AI' ? renderInlineMarkdown(item.message) : item.message}
-                    {/* shortcut into the AI settings tab: missing/invalid API
-                        key errors, missing local model name, and the loop-limit
-                        notice (the max-loops setting lives there too) */}
-                    {(item.sender === 'Error' && /API key|model name/i.test(item.message)) ||
-                    /Loop Limit Reached/i.test(item.message) ? (
-                      <a
-                        href="#"
-                        style={{ marginLeft: '6px' }}
-                        onClick={(e) => {
-                          e.preventDefault()
-                          this.openAiSettings()
-                        }}
-                      >
-                        Open AI settings
-                      </a>
-                    ) : null}
-                    {/* AI PRO upsell under the daily-limit error — the one
-                        moment the user is guaranteed to be looking. The log
-                        keeps the plain error; the clickable pitch lives here. */}
-                    {item.sender === 'Error' && /Daily free AI limit|E703/i.test(item.message) ? (
-                      <div className="ai-pro-banner">
-                        Increase your AI limit 10 times with our new AI PRO plan - more details at{' '}
-                        <a href="https://go.ui.vision/?help=aipro" target="_blank" rel="noreferrer">
-                          AI PRO
-                        </a>
-                        .
-                      </div>
-                    ) : null}
-                  </div>
-                  {item.sender === 'Error' && /XModule|native.*host|local OCR/i.test(item.message) && <div>
-                    <Button onClick={() => openSettings('desktop-automation')}>Install XModule</Button>
-                    <Button onClick={async () => { const available = await isXModuleOcrAvailable(true); this.addConversation('AI', available ? 'Local OCR is available. Your next message will use the updated capabilities.' : 'Local OCR is still unavailable. Check XModule installation and connection in Desktop Automation settings.'); }}>Check again</Button>
-                  </div>}
-                  {/* the vision image a save_element_image / save_relative_image
-                      step just created — the file name alone hides a wrong
-                      crop, and this is the moment the user can catch it */}
-                  {item.image ? (
-                    <div className="ai-vision-image">
-                      <img
-                        src={item.image.dataUrl}
-                        style={visionImageStyle(item.image)}
-                        alt={item.message}
-                        title="Click to open full size in a new tab"
-                        onClick={() => openImageFullSize(item.image!.dataUrl)}
-                      />
-                    </div>
-                  ) : null}
-                </div>
+                <AiChatMessageItem key={i} item={item} onOpenSettings={this.openAiSettings} addConversation={this.addConversation} />
               )
             })}
           </div>
