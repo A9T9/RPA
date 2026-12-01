@@ -645,9 +645,9 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     return ran
   }
 
-  // banner Clone: copy the chat another page owns and open the copy in a new
-  // tab, where no page holds its lock yet, so it opens writable there while
-  // the owner page runs on undisturbed
+  // banner and actions-menu Clone: copy the chat on screen and open the copy
+  // in a new tab, where no page holds its lock yet, so it opens writable there
+  // while the page owning the original runs on undisturbed
   cloneViewedChat = async () => {
     const cloneId = await cloneChat(this.state.chatId)
     await openPanelChat(cloneId)
@@ -758,6 +758,13 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                   label: 'Clear chat',
                   disabled: this.state.conversation.length === 0 || readOnly,
                   onClick: () => this.clearChat()
+                },
+                {
+                  // an empty chat has nothing to copy, and one that never held a message has no stored record
+                  key: 'clone',
+                  label: 'Clone in new tab',
+                  disabled: this.state.conversation.length === 0,
+                  onClick: () => void this.cloneViewedChat()
                 },
                 {
                   key: 'history',
