@@ -9,6 +9,17 @@ $bgRunning: #d5d6f9;
   flex-direction: column;
 }
 
+// lay out an antd tab pane as a flex column filling its tab content; the
+// caller sets the pane's flex, and antd's hiding of inactive panes still applies
+@mixin full-height-tab-pane() {
+  min-height: 0;
+  @include flexcol();
+
+  &.ant-tabs-tabpane-hidden {
+    display: none;
+  }
+}
+
 @mixin bgColorWithBlur ($color) {
   background-color: $color;
 
