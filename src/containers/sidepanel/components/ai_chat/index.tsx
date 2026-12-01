@@ -8,7 +8,10 @@ import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import { State } from '@/reducers/state'
 import './ai-chat.scss'
-import { ChatRecord, ConversationImage, ConversationItem, Sender, getChat, listChats, saveChat } from './ai_conversation'
+import {
+  CHAT_TITLE_MAX_LENGTH, ChatRecord, ConversationImage, ConversationItem, Sender,
+  deleteChat, getChat, listChats, renameChat, saveChat
+} from './ai_conversation'
 import { registerChatForBridge } from './bridge_hook'
 
 import { getVarsInstance } from '@/common/variables'
@@ -18,7 +21,7 @@ import { isFreeTierConsentPending } from '@/services/ai/uivision_free_tier'
 import { AgentHistory, MacroAgentService } from '@/services/ai/macro_agent/service'
 import { ComputerUseMessageType } from '@/services/ai/computer_use/model'
 import { MacroResultStatus } from '@/services/kv_data/macro_extra_data'
-import { Button, Dropdown, Input, Tooltip, message } from 'antd'
+import { Button, Dropdown, Input, Modal, Tooltip, message } from 'antd'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 // Deep-path imports keep webpack from bundling the whole icon set (tree-shaking
 // is disabled by the CommonJS babel transform in webpack.prod.config.js)
@@ -26,6 +29,9 @@ import { faArrowUp } from '@fortawesome/free-solid-svg-icons/faArrowUp'
 import { faStop } from '@fortawesome/free-solid-svg-icons/faStop'
 import { faPlus } from '@fortawesome/free-solid-svg-icons/faPlus'
 import { openSettings } from '@/ext/common/tab'
+
+// id and title of a History entry as the Rename dialog edits it
+type ChatTitleDraft = Pick<ChatRecord, 'id' | 'title'>
 
 interface AiChatState {
   processRunning: boolean
@@ -41,6 +47,8 @@ interface AiChatState {
   chatId: string
   // saved chats for the History submenu, read when the actions menu opens
   chatHistory: ChatRecord[]
+  // History entry being retitled in the Rename dialog; null while the dialog is closed
+  chatRename: ChatTitleDraft | null
 }
 
 interface AiChatStateProps {
@@ -160,7 +168,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     debugProviderChoice: window.location.hash === '#debugbluebutton',
     freeTierJustChosen: false,
     chatId: crypto.randomUUID(),
-    chatHistory: []
+    chatHistory: [],
+    chatRename: null
   }
 
   // entry point for other parts of the app ("Fix with AI" in the status bar):
@@ -445,6 +454,43 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     this.setState({ chatHistory: await listChats() })
   }
 
+  // Rename dialog OK: store the trimmed title; the actions menu relists
+  // History on its next open, so the new title shows there
+  commitChatRename = async (chatRename: ChatTitleDraft) => {
+    this.setState({ chatRename: null })
+    if (await renameChat(chatRename.id, chatRename.title.trim())) {
+      message.success('Chat renamed')
+    } else {
+      message.warning(`Chat ${chatRename.id} is no longer in history`)
+    }
+  }
+
+  // History Delete: drop the stored chat; a chat open on screen stays there,
+  // and its next message saves it again as a new History entry
+  deleteStoredChat = async (id: string) => {
+    await deleteChat(id)
+    message.success('Chat deleted from history')
+  }
+
+  // show the Rename dialog over the panel; OK stays off while the title is blank
+  renderChatRenameDialog = (chatRename: ChatTitleDraft) => (
+    <Modal
+      open
+      title="Rename chat"
+      okButtonProps={{ disabled: chatRename.title.trim() === '' }}
+      onOk={() => void this.commitChatRename(chatRename)}
+      onCancel={() => this.setState({ chatRename: null })}
+    >
+      <Input
+        autoFocus
+        aria-label="Chat title"
+        maxLength={CHAT_TITLE_MAX_LENGTH}
+        value={chatRename.title}
+        onChange={(e) => this.setState({ chatRename: { ...chatRename, title: e.target.value } })}
+      />
+    </Modal>
+  )
+
   // wipe only the visible transcript — the agent keeps its session/context
   // (unlike newChat, which starts a fresh conversation with the model)
   clearChat = () => {
@@ -706,33 +752,50 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
             }}
           />
           <div className="chat-actions">
+            {this.state.chatRename !== null ? this.renderChatRenameDialog(this.state.chatRename) : null}
             <Dropdown trigger={['click']} placement="topLeft" onOpenChange={this.onChatActionsOpenChange} menu={{
+              // each entry acts through its own onClick; keys only identify entries
               items: [
-                { key: 'new', label: this.state.processRunning ? 'New chat (stops the current run)' : 'New chat' },
-                { key: 'clear', label: 'Clear chat', disabled: this.state.conversation.length === 0 },
+                {
+                  key: 'new',
+                  label: this.state.processRunning ? 'New chat (stops the current run)' : 'New chat',
+                  onClick: () => this.newChat()
+                },
+                {
+                  key: 'clear',
+                  label: 'Clear chat',
+                  disabled: this.state.conversation.length === 0,
+                  onClick: () => this.clearChat()
+                },
                 {
                   key: 'history',
-                  label: this.state.processRunning ? 'History (stops the current run)' : 'History',
+                  label: 'History',
                   disabled: this.state.chatHistory.length === 0,
                   children: this.state.chatHistory.map((record) => ({
                     key: record.id,
                     label: record.title,
-                    disabled: record.id === this.state.chatId
+                    children: [
+                      {
+                        key: `${record.id}:open`,
+                        label: this.state.processRunning ? 'Open (stops the current run)' : 'Open',
+                        disabled: record.id === this.state.chatId,
+                        onClick: () => void this.openStoredChat(record.id)
+                      },
+                      {
+                        key: `${record.id}:rename`,
+                        label: 'Rename',
+                        onClick: () => this.setState({ chatRename: { id: record.id, title: record.title } })
+                      },
+                      {
+                        key: `${record.id}:delete`,
+                        label: 'Delete',
+                        danger: true,
+                        onClick: () => void this.deleteStoredChat(record.id)
+                      }
+                    ]
                   }))
                 }
-              ],
-              // keyPath runs from the clicked entry up to its submenu
-              onClick: ({ key, keyPath }) => {
-                if (keyPath[1] === 'history') {
-                  void this.openStoredChat(key)
-                } else if (key === 'new') {
-                  this.newChat()
-                } else if (key === 'clear') {
-                  this.clearChat()
-                } else {
-                  throw new Error(`chat actions menu has no handler for key '${key}'`)
-                }
-              }
+              ]
             }}>
               <Button
                 className="new-chat-button"

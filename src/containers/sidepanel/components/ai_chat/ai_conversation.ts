@@ -37,7 +37,7 @@ const chatDb = new Dexie('uiv-ai-chat')
 chatDb.version(1).stores({ chats: 'id,updatedAt' })
 const chatTable: Table<ChatRecord, string> = chatDb.table('chats')
 
-const CHAT_TITLE_MAX_LENGTH = 60
+export const CHAT_TITLE_MAX_LENGTH = 60
 
 // Name a chat after its first prompt. A chat started by a panel notice rather
 // than a prompt (setup gate, debug banner) takes its first message instead.
@@ -71,3 +71,14 @@ export const getChat = (id: string): Promise<ChatRecord | undefined> => chatTabl
 
 /** List every stored chat, most recently updated first. */
 export const listChats = (): Promise<ChatRecord[]> => chatTable.orderBy('updatedAt').reverse().toArray()
+
+/**
+ * Retitle chat `id`, leaving its transcript, model context and History
+ * position unchanged. Resolves false when no chat with that id is stored,
+ * eg another panel page deleted it after the menu listed it.
+ */
+export const renameChat = async (id: string, title: string): Promise<boolean> =>
+  (await chatTable.update(id, { title })) === 1
+
+/** Remove chat `id` from history; a missing id leaves the store unchanged. */
+export const deleteChat = (id: string): Promise<void> => chatTable.delete(id)
