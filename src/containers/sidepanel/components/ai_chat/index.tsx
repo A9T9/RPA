@@ -10,7 +10,7 @@ import { State } from '@/reducers/state'
 import './ai-chat.scss'
 import {
   CHAT_TITLE_MAX_LENGTH, ChatAccess, ChatRecord, ConversationImage, ConversationItem, Sender,
-  acquireChatLock, deleteChat, getChat, listChats, renameChat, runWithChatLock, saveChat, waitForChatLock
+  acquireChatLock, cloneChat, deleteChat, getChat, listChats, renameChat, runWithChatLock, saveChat, waitForChatLock
 } from './ai_conversation'
 import { registerChatForBridge } from './bridge_hook'
 
@@ -606,6 +606,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     return ran
   }
 
+  // banner Clone: copy the chat another page owns and open the copy in a new
+  // tab, where no page holds its lock yet, so it opens writable there while
+  // the owner page runs on undisturbed
+  cloneViewedChat = async () => {
+    const cloneId = await cloneChat(this.state.chatId)
+    await openPanelChat(cloneId)
+  }
+
   // show the Rename dialog over the panel; OK stays off while the title is blank
   renderChatRenameDialog = (chatRename: ChatTitleDraft) => (
     <Modal
@@ -872,7 +880,15 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
           ) : null}
         </div>
         <div className="chat-footer">
-          {this.state.access === 'viewer' ? <Alert className="chat-read-only" type="info" showIcon message={CHAT_OWNED_ELSEWHERE_NOTICE} /> : null}
+          {this.state.access === 'viewer' ? (
+            <Alert
+              className="chat-read-only"
+              type="info"
+              showIcon
+              message={CHAT_OWNED_ELSEWHERE_NOTICE}
+              action={<Button className="chat-clone-button" size="small" onClick={() => void this.cloneViewedChat()}>Clone</Button>}
+            />
+          ) : null}
           <Input.TextArea
             className="chat-input"
             aria-label="Message AI"
