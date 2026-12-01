@@ -28,7 +28,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowUp } from '@fortawesome/free-solid-svg-icons/faArrowUp'
 import { faStop } from '@fortawesome/free-solid-svg-icons/faStop'
 import { faPlus } from '@fortawesome/free-solid-svg-icons/faPlus'
-import { openSettings } from '@/ext/common/tab'
+import { openPanelChat, openSettings, PANEL_CHAT_PARAM } from '@/ext/common/tab'
 
 // id and title of a History entry as the Rename dialog edits it
 type ChatTitleDraft = Pick<ChatRecord, 'id' | 'title'>
@@ -133,6 +133,27 @@ const openImageFullSize = (dataUrl: string) => {
 // runs it through the player, inspects the page and iterates — it does not
 // click around via computer use (that mode was removed from the chat; the
 // aiComputerUse macro command still exists).
+// read the chat id the page URL names; a URL naming none (no or empty
+// ?chat=) gets a fresh id, which componentDidMount writes back
+const chatIdFromLocation = (): string => {
+  const urlChatId = new URLSearchParams(window.location.search).get(PANEL_CHAT_PARAM)
+  let chatId: string
+  if (urlChatId === null || urlChatId === '') {
+    chatId = crypto.randomUUID()
+  } else {
+    chatId = urlChatId
+  }
+  return chatId
+}
+
+// bind the page URL to CHAT_ID so a reload shows the same chat; other query
+// parameters and the hash (#debugbluebutton) stay
+const writeChatIdToLocation = (chatId: string): void => {
+  const url = new URL(window.location.href)
+  url.searchParams.set(PANEL_CHAT_PARAM, chatId)
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+}
+
 class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   macroAgentService: MacroAgentService | null = null
   conversationRef: React.RefObject<HTMLDivElement>
@@ -167,7 +188,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     statusText: '',
     debugProviderChoice: window.location.hash === '#debugbluebutton',
     freeTierJustChosen: false,
-    chatId: crypto.randomUUID(),
+    chatId: chatIdFromLocation(),
     chatHistory: [],
     chatRename: null
   }
@@ -197,6 +218,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   componentDidMount() {
     window.addEventListener('hashchange', this.onDebugHashChange)
     this.maybeConsumePrefill()
+    writeChatIdToLocation(this.state.chatId)
+    void getChat(this.state.chatId).then(this.showBoundChat)
     // the bridge drives THIS instance — the closures read live state, so the
     // handle never goes stale while the pane stays mounted (antd keeps
     // inactive panes mounted once activated)
@@ -216,6 +239,14 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     registerChatForBridge(null)
   }
 
+  // mount restore: show the stored chat the page URL names. A URL id with no
+  // stored record names a chat with no message yet, which stays empty; a chat
+  // switch made before the read returns wins over the restore
+  showBoundChat = (record: ChatRecord | undefined) => {
+    if (record === undefined || record.id !== this.state.chatId) return
+    this.openChat(record)
+  }
+
   // "Open AI settings" links: settings live on the options page — one
   // surface for sidebar and IDE alike
   openAiSettings = () => {
@@ -225,6 +256,11 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
 
   componentDidUpdate(prevProps: AiChatStateProps, prevState: AiChatState) {
     this.maybeConsumePrefill()
+
+    // a chat switch (New chat, History open) re-binds the page URL
+    if (prevState.chatId !== this.state.chatId) {
+      writeChatIdToLocation(this.state.chatId)
+    }
 
     // auto-scroll on every new message — and again when the chat tab comes
     // back into view: while it is hidden (the agent switches to the Macro tab
@@ -780,6 +816,11 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                         label: this.state.processRunning ? 'Open (stops the current run)' : 'Open',
                         disabled: record.id === this.state.chatId,
                         onClick: () => void this.openStoredChat(record.id)
+                      },
+                      {
+                        key: `${record.id}:open-tab`,
+                        label: 'Open in new tab',
+                        onClick: () => void openPanelChat(record.id)
                       },
                       {
                         key: `${record.id}:rename`,
