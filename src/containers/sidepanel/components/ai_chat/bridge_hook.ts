@@ -1,4 +1,4 @@
-import { ConversationItem } from './ai_conversation'
+import { ChatAccess, ConversationItem } from './ai_conversation'
 
 // Self-test hook: lets the MCP bridge drive the REAL in-panel chat — same
 // model, same tools, same prompts a user gets — so an agent regression can be
@@ -11,6 +11,8 @@ export interface BridgeChatHandle {
   newChat: () => void
   transcript: () => ConversationItem[]
   running: () => boolean
+  // 'viewer' while another page owns the chat; null while its lock request is pending
+  access: () => ChatAccess | null
   // the panel's MCP emergency stop halts a chat run the agent started too
   stop: () => void
 }
