@@ -83,6 +83,24 @@ export const renameChat = async (id: string, title: string): Promise<boolean> =>
 /** Remove chat `id` from history; a missing id leaves the store unchanged. */
 export const deleteChat = (id: string): Promise<void> => chatTable.delete(id)
 
+/**
+ * Store a copy of chat `id` under a new id and resolve that id. The copy
+ * keeps the stored transcript and the model context of the original's last
+ * finished turn, takes the original's title marked as a copy, and enters
+ * History as a new chat. Rejects when no chat with that id is stored.
+ */
+export const cloneChat = (id: string): Promise<string> =>
+  chatDb.transaction('rw', chatTable, async () => {
+    const stored = await chatTable.get(id)
+    if (stored === undefined) {
+      throw new Error(`cannot clone chat ${id}: no chat with that id is stored`)
+    }
+    const cloneId = crypto.randomUUID()
+    const createdAt = Date.now()
+    await chatTable.put({ ...stored, id: cloneId, title: `${stored.title} (copy)`, createdAt, updatedAt: createdAt })
+    return cloneId
+  })
+
 // How a panel page holds a chat: the owner page alone runs and saves it;
 // every other page showing it is a read-only viewer.
 export type ChatAccess = 'owner' | 'viewer'
