@@ -9,7 +9,6 @@ import type { AiChatStateProps } from './index'
 interface WelcomeExamplePrompt {
   label: string
   prompt?: string
-  disabled?: boolean
   runAgain?: boolean
 }
 
@@ -158,7 +157,6 @@ export const AiChatWelcome = ({ freeTierJustChosen, onSend, onOpenSettings, ...c
           <button
             key={p.label}
             className="ai-example-prompt"
-            disabled={!!p.disabled}
             onClick={() => p.runAgain ? window.dispatchEvent(new Event('uiv-play-current-macro')) : onSend(p.prompt || p.label)}
           >
             {p.label}
