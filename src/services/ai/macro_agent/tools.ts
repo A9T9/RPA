@@ -2490,7 +2490,7 @@ export class MacroAgentTools {
       const head = m ? text.slice(0, m.index) : text
       const tail = m ? m[1] : ''
       const settleMs = Number.isFinite(Number(args.settle)) && args.settle !== undefined && args.settle !== null ? Math.max(0, Math.round(Number(args.settle))) : 1000
-      const chord = args.chord ? JSON.stringify(String(args.chord)) : `(uiv.getVar('!OS') === 'mac' ? 'Meta+V' : 'Control+V')`
+      const chord = args.chord ? JSON.stringify(String(args.chord)) : 'uiv.__pasteChord()'
       return `${head ? `uiv.clipboard.write(${JSON.stringify(head)}); uiv.sleep(${settleMs}); ` : ''}${clickCmd} uiv.sleep(300);${head ? ` uiv.desktop.keyboard.press(${chord});` : ''}${tail ? ` uiv.sleep(150); uiv.desktop.keyboard.type(${JSON.stringify(tail)});` : ''}`
     }
     const script = viaClipboard
