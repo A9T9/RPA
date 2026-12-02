@@ -1,6 +1,7 @@
 import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
-import ComputerUse, { ComputerUseSamplingParams } from './computer_use'
+import { isTupleMember } from '@/common/ts_utils'
+import ComputerUse, { CLICK_COMMANDS, ComputerUseSamplingParams } from './computer_use'
 import { ANTHROPIC } from '@/common/constant'
 import { AnthropicToolOutcome, buildAnthropicToolResultContent } from '@/services/ai/anthropic'
 
@@ -100,10 +101,7 @@ class Sampling {
 
         const toolUseId = action.tool_use_id
         // Ensure any click action has coordinates
-        if (
-          (action.action === 'left_click' || action.action === 'right_click' || action.action === 'double_click') &&
-          !action.coordinates
-        ) {
+        if (isTupleMember(CLICK_COMMANDS, action.action) && !action.coordinates) {
           // throw new ToolUseError({ tool_use_id: toolUseId, message: `${action.action} action requires coordinates` })
           outcomes.push({
             toolUseId,

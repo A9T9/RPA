@@ -1,3 +1,4 @@
+import { isTupleMember } from '@/common/ts_utils'
 import { ComputerUseMessageType } from './model'
 import { ProcessedImageResult, scaleForVision, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 
@@ -24,16 +25,14 @@ export interface ComputerUseSamplingParams extends ComputerUseParams {
  getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
 }
 
+// List the model actions that click at a coordinate
+export const CLICK_COMMANDS = ['left_click', 'right_click', 'double_click'] as const
+
 // List the model actions ComputerUse forwards to handleMouseAction as mouse commands,
 // in the order the OpenAI-compatible computer tool schema presents them
-export const MOUSE_COMMANDS = ['left_click', 'right_click', 'double_click', 'mouse_move'] as const
+export const MOUSE_COMMANDS = [...CLICK_COMMANDS, 'mouse_move'] as const
 
 export type MouseCommand = (typeof MOUSE_COMMANDS)[number]
-
-// Report whether a model action name is one of the mouse commands
-export function isMouseCommand(value: unknown): value is MouseCommand {
-  return MOUSE_COMMANDS.some((command) => command === value)
-}
 
 class ComputerUse {
   screenshotCount: number
@@ -134,7 +133,7 @@ class ComputerUse {
       }
 
       // Handle mouse actions 
-      if (isMouseCommand(action.action)) {
+      if (isTupleMember(MOUSE_COMMANDS, action.action)) {
         let coords = action.coordinates || action.coordinate
 
         if (!coords) {

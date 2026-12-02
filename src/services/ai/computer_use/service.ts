@@ -1,7 +1,7 @@
 import * as act from '@/actions'
 import * as C from '@/common/constant'
 import { getPlayer, Player } from '@/common/player'
-import { compose } from '@/common/ts_utils'
+import { compose, isTupleMember } from '@/common/ts_utils'
 import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import Sampling, { ClaudeSamplingMessage, SamplingError, SamplingParams } from './sampling'
@@ -18,23 +18,21 @@ import {
 import { isCdpInputAvailable } from '@/services/cdp_input'
 import { desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
-import { ComputerUseParams, isMouseCommand, MouseCommand } from './computer_use'
+import { CLICK_COMMANDS, ComputerUseParams, MOUSE_COMMANDS, MouseCommand } from './computer_use'
 
-// Describe one mouse command: its result label, the input command it runs, and that command's extra fields
+// Describe one mouse command: its result label and the extra fields its input command takes
 interface MouseCommandRow {
   /** Label naming the command in the result message the model reads back */
   label: string
-  /** Input command kind: the active scope's move command or its click command */
-  input: 'move' | 'click'
   /** Extra fields the input command takes, eg the click button value */
   commandFields: Readonly<{ value?: string }>
 }
 
 const MOUSE_COMMAND_ROWS: Readonly<Record<MouseCommand, MouseCommandRow>> = {
-  mouse_move: { label: 'Moved', input: 'move', commandFields: {} },
-  left_click: { label: 'Clicked left', input: 'click', commandFields: {} },
-  right_click: { label: 'Clicked right', input: 'click', commandFields: { value: '#right' } },
-  double_click: { label: 'Double-clicked', input: 'click', commandFields: { value: '#doubleclick' } }
+  mouse_move: { label: 'Moved', commandFields: {} },
+  left_click: { label: 'Clicked left', commandFields: {} },
+  right_click: { label: 'Clicked right', commandFields: { value: '#right' } },
+  double_click: { label: 'Double-clicked', commandFields: { value: '#doubleclick' } }
 }
 
 interface ComputerUseServiceParams {
@@ -272,7 +270,7 @@ export class ComputerUseService {
       throw new Error('aiComputerUse mouse action arrived before any screenshot: no capture scale exists to map its point to the screen; take a screenshot first')
     }
     const command: unknown = action.command
-    if (!isMouseCommand(command)) {
+    if (!isTupleMember(MOUSE_COMMANDS, command)) {
       throw new Error(
         `aiComputerUse mouse command '${command}' has no handler; expected one of ${Object.keys(MOUSE_COMMAND_ROWS).join(', ')}`
       )
@@ -294,7 +292,7 @@ export class ComputerUseService {
     const clickCmd = useOsInput ? 'XClick' : 'BClick'
     const moveCmd = useOsInput ? 'XMove' : 'BMove'
 
-    const cmd = row.input === 'move' ? moveCmd : clickCmd
+    const cmd = isTupleMember(CLICK_COMMANDS, command) ? clickCmd : moveCmd
     const target = `${originalCoords.x},${originalCoords.y}`
     const modifierNote = row.commandFields.value === undefined ? '' : ` (${row.commandFields.value})`
 
