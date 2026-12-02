@@ -2853,8 +2853,11 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                     // multi-monitor arrangement — a display left of the
                     // primary sits at negative global points. Anchor the
                     // converted point on that origin; {0,0} everywhere else.
+                    // Pass the desktop capture hint, so the origin belongs to
+                    // the display a capture targets even while another app
+                    // holds the foreground.
                     const desktopOrigin = isDesktop
-                      ? await desktopCaptureDisplayOrigin()
+                      ? await desktopCaptureDisplayOrigin(await getDesktopCaptureHint())
                       : { x: 0, y: 0 }
                     let ai1ForDesktop = ai1 / captureScale + desktopOrigin.x
                     let ai2ForDesktop = ai2 / captureScale + desktopOrigin.y
