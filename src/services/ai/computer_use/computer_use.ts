@@ -24,8 +24,9 @@ export interface ComputerUseSamplingParams extends ComputerUseParams {
  getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
 }
 
-// List the model actions ComputerUse forwards to handleMouseAction as mouse commands
-export const MOUSE_COMMANDS = ['mouse_move', 'left_click', 'right_click', 'double_click'] as const
+// List the model actions ComputerUse forwards to handleMouseAction as mouse commands,
+// in the order the OpenAI-compatible computer tool schema presents them
+export const MOUSE_COMMANDS = ['left_click', 'right_click', 'double_click', 'mouse_move'] as const
 
 export type MouseCommand = (typeof MOUSE_COMMANDS)[number]
 
