@@ -343,29 +343,6 @@ class AnthropicService {
     }
   }
 
-  parseCoordinatesNew(responseText: string) {
-    if (!responseText) return { coords: [], isSinglePoint: false }
-
-    const parts = responseText.split('|||').filter((part) => part.trim())
-    const coordinates = parts
-      .map((part) => {
-        const matches = part.match(/(\d+)\s*,\s*(\d+)/)
-        if (matches) {
-          return {
-            x: parseInt(matches[1]),
-            y: parseInt(matches[2])
-          }
-        }
-        return null
-      })
-      .filter((coord) => coord !== null)
-
-    return {
-      coords: coordinates,
-      isSinglePoint: coordinates.length === 1
-    }
-  }
-
   async aiScreenXYProcessImage(imageBuffer: ArrayBuffer, promptText: string): Promise<ProcessImageResult> {
     const recordCloudCall = captureExecutionCloudCall('anthropic')
     try {
@@ -451,7 +428,7 @@ class AnthropicService {
 
       console.log('Computer Use API response:', computerUseText)
 
-      const computerUseCoords = this.parseCoordinatesNew(computerUseText)
+      const computerUseCoords = this.parseCoordinates(computerUseText)
 
       // let macScaleFactor =  await getNativeXYAPI().getScalingFactor()
 
