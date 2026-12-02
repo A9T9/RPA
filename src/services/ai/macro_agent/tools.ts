@@ -6,7 +6,7 @@ import { fromJSONString, toJSONString } from '@/common/convert_utils'
 import { isFirefox } from '@/common/dom_utils'
 import { getPlayer, Player } from '@/common/player'
 import { delayMs, setIn } from '@/common/utils'
-import { isMac } from '@/common/ts_utils'
+import { osLocalOcrEngineName } from '@/services/ocr'
 import { updateState } from '@/ext/common/global_state'
 import { getPlayTab } from '@/ext/common/tab'
 import { isWebTab, pickBridgeTab } from '@/common/tab_utils'
@@ -2770,14 +2770,13 @@ export class MacroAgentTools {
         // did this search run on the weaker cross-platform engine?
         // Explicitly asked, or defaulted to it (browser scope only — desktop
         // reads auto-upgrade to the OS reader when no engine is requested)
-        const osLocalOcrName = isMac() ?'builtin_mac' : 'builtin_win'
         const configuredBuiltin = Number((store.getState().config as any).ocrEngine) === 98 || !(store.getState().config as any).ocrEngine
         const ranOnBuiltin =
           /^(98|javascript|builtin)$/i.test(String(entry.engine || '')) ||
           (!entry.engine && configuredBuiltin && entry.scope !== 'desktop')
         const engineHint =
           ranOnBuiltin && xmoduleOcr
-            ? ` This search ran on the weaker cross-platform reader ('builtin') while the OS reader is INSTALLED — add {engine: '${osLocalOcrName}'} to the call; that is the default to write whenever the XModule is present, not an escalation.`
+            ? ` This search ran on the weaker cross-platform reader ('builtin') while the OS reader is INSTALLED — add {engine: '${osLocalOcrEngineName()}'} to the call; that is the default to write whenever the XModule is present, not an escalation.`
             : ''
         const wordCount = (entry.words || []).length
         const readingsText = readings.length

@@ -2,7 +2,8 @@ import { store } from '@/redux'
 import csIpc from '@/common/ipc/ipc_cs'
 import { toJSONString } from '@/common/convert_utils'
 import { isFirefox } from '@/common/dom_utils'
-import { currentDesktopOsName, isMac } from '@/common/ts_utils'
+import { currentDesktopOsName } from '@/common/ts_utils'
+import { osLocalOcrEngineName } from '@/services/ocr'
 import { STARTER_SCRIPT } from '@/config/preinstall_js_scripts'
 import { delayMs } from '@/common/utils'
 import { getXModule2API } from '@/services/xmodules2/native'
@@ -87,13 +88,12 @@ const getSystemPrompt = (xmoduleStatus: string, localOcrAvailable: boolean): str
   // are refused outright by uiv.ocr.* (resolveOcrEngine). This line is where
   // the agent learns which reader to write, so it must speak in names only:
   // a number leaking in here becomes a macro that fails on its first OCR step.
-  const osLocalName = isMac() ? 'builtin_mac' : 'builtin_win'
-  const engineName = ({ 98: 'builtin', 99: osLocalName, 90: 'aiprovider', 1: 'ocrspace_engine1', 2: 'ocrspace_engine2', 3: 'ocrspace_engine3' } as any)[ocrEngine] || 'builtin'
+  const engineName = ({ 98: 'builtin', 99: osLocalOcrEngineName(), 90: 'aiprovider', 1: 'ocrspace_engine1', 2: 'ocrspace_engine2', 3: 'ocrspace_engine3' } as any)[ocrEngine] || 'builtin'
   const ocrNote = [1, 2, 3].includes(ocrEngine)
     ? `default reader is the OCR.Space cloud ('${engineName}')${ocrEngine === 1 ? " — 'ocrspace_engine1' reads worst of the cloud engines: write {engine: 'ocrspace_engine2'} (clicking) or {engine: 'ocrspace_engine3'} (pure reads) into OCR steps instead; both auto-detect the text language" : ''}`
     : ocrEngine === 90
-      ? `default reader is the AI provider ('aiprovider' — billable, approximate word coordinates); the local OS reader ({engine: '${osLocalName}'}) is ${localOcrAvailable ? 'AVAILABLE — prefer it for finders/clicking (free, instant, exact boxes)' : 'not installed'}; ${cloudHint}`
-      : `default reader is '${engineName}' (local); the OS reader ({engine: '${osLocalName}'}) is ${localOcrAvailable ? `AVAILABLE — write {engine: '${osLocalName}'} into EVERY uiv.ocr.* step you generate, browser scope included, as the DEFAULT, not as an escalation: it reads UI text (light-on-dark labels, small glyphs, autocomplete dropdowns) better than the cross-platform 'builtin' engine, and a macro that starts on the weaker reader usually comes back to you as 'OCR found nothing'. Omit the engine only when the XModule is absent` : 'not installed'}; ${cloudHint}`
+      ? `default reader is the AI provider ('aiprovider' — billable, approximate word coordinates); the local OS reader ({engine: '${osLocalOcrEngineName()}'}) is ${localOcrAvailable ? 'AVAILABLE — prefer it for finders/clicking (free, instant, exact boxes)' : 'not installed'}; ${cloudHint}`
+      : `default reader is '${engineName}' (local); the OS reader ({engine: '${osLocalOcrEngineName()}'}) is ${localOcrAvailable ? `AVAILABLE — write {engine: '${osLocalOcrEngineName()}'} into EVERY uiv.ocr.* step you generate, browser scope included, as the DEFAULT, not as an escalation: it reads UI text (light-on-dark labels, small glyphs, autocomplete dropdowns) better than the cross-platform 'builtin' engine, and a macro that starts on the weaker reader usually comes back to you as 'OCR found nothing'. Omit the engine only when the XModule is absent` : 'not installed'}; ${cloudHint}`
 
   // OS matters for generated macros: modifier keys (KEY_CMD vs KEY_CTRL),
   // file-path conventions, and which XModule installer to recommend.

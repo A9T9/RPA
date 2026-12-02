@@ -12,11 +12,11 @@ import CONFIG from '@/config'
 import * as actions from '@/actions'
 import { Actions, Actions as simpleActions } from '@/actions/simple_actions'
 import { isCVTypeForDesktop } from '@/common/cv_utils'
-import { currentDesktopOs } from '@/common/ts_utils'
+import { currentDesktopOs, currentDesktopOsName } from '@/common/ts_utils'
 import { cn } from '@/common/utils'
 import { ocrViewport, isXModuleOcrAvailable } from '@/modules/ocr'
 import { store } from '@/redux'
-import { isOcrSpaceFreeKey, testOcrSpaceAPIKey, installedLocalOcrLanguages } from '@/services/ocr'
+import { isOcrSpaceFreeKey, testOcrSpaceAPIKey, installedLocalOcrLanguages, osLocalOcrEngineName } from '@/services/ocr'
 import { ocrLanguageOptions } from '@/services/ocr/languages'
 import { State } from '@/reducers/state'
 
@@ -176,9 +176,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
                 cross-platform engine, so only one local option is shown. */}
             {currentDesktopOs() !== 'linux' ? (
               <Radio value="99" onClick={() => this.onChangeDefaultOCREngine('99')}>
-                {currentDesktopOs() === 'mac'
-                  ? <>Built-in local macOS OCR (ID &ldquo;builtin_mac&rdquo;)</>
-                  : <>Built-in local Windows OCR (ID &ldquo;builtin_win&rdquo;)</>}
+                <>Built-in local {currentDesktopOsName()} OCR (ID &ldquo;{osLocalOcrEngineName()}&rdquo;)</>
               </Radio>
             ) : null}
           </Radio.Group>
