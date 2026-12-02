@@ -1,6 +1,6 @@
 import { CaptureScreenshotService } from '@/common/capture_screenshot'
 import { getXModule2API } from '@/services/xmodules2/native'
-import { getDesktopDipAnchor, physToDipPoint, getDesktopCaptureHint, findDisplayHoldingRectCenter } from '@/services/desktop_dip'
+import { getDesktopDipAnchor, physToDipPoint, getDesktopCaptureHint, fetchBrowserDisplay } from '@/services/desktop_dip'
 import { showDesktopBorder, showDesktopSearchAreaDip } from '@/services/desktop_border'
 import { scaleRect, subImage } from '@/common/dom_utils'
 import csIpc from '@/common/ipc/ipc_cs'
@@ -184,17 +184,10 @@ export const desktopCaptureDisplayOrigin = async (
       const hd = (displays || []).find((d: any) => d.x === displayHint.x && d.y === displayHint.y)
       if (hd) return await displayOriginToDip(hd)
     }
-    const [displays, rect] = await Promise.all([
-      api.getDisplayList(),
-      api.invoke('get_active_browser_outer_rect', {}).catch(() => null)
-    ])
-    if (!displays || !displays.length || !rect) return { x: 0, y: 0 }
-    // The browser rect and the raw display bounds share units per platform
-    // (physical on Windows, points on macOS) — find in raw units, return in
-    // DIP space.
-    const d = findDisplayHoldingRectCenter(displays, rect)
-    if (!d) return { x: 0, y: 0 }
-    return await displayOriginToDip(d)
+    // Find the browser's display in raw units; return its origin in DIP space.
+    const { browserDisplay } = await fetchBrowserDisplay()
+    if (browserDisplay === undefined) return { x: 0, y: 0 }
+    return await displayOriginToDip(browserDisplay)
   } catch (e) {
     return { x: 0, y: 0 }
   }
