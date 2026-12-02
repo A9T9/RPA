@@ -75,13 +75,17 @@ const OCR_LANGUAGE_TAGS: Record<string, string> = {
   ara: 'ar-SA'
 }
 
+// OS reader engine names by desktop OS, Windows first as error messages list
+// them; Linux runs the cross-platform engine under either name
+const OS_LOCAL_OCR_ENGINE_NAMES = { windows: 'builtin_win', mac: 'builtin_mac' } as const
+
 // Classic OCR engines, in the order error messages list their names
 const OCR_ENGINE_ROWS: readonly OcrEngineRow[] = [
   // cross-platform ocrs in the XModule host, the same recognition on every
   // OS; 'javascript' names the removed Tesseract engine
   { number: 98, names: ['builtin'], deprecatedNames: ['javascript'], ocrSpace: false },
   // OS reader: Windows.Media.Ocr or Apple Vision
-  { number: 99, names: ['builtin_win', 'builtin_mac'], deprecatedNames: ['xmodule'], ocrSpace: false },
+  { number: 99, names: Object.values(OS_LOCAL_OCR_ENGINE_NAMES), deprecatedNames: ['xmodule'], ocrSpace: false },
   // the configured AI provider as OCR engine (task 'aiocr')
   { number: 90, names: ['aiprovider'], deprecatedNames: [], ocrSpace: false },
   { number: 1, names: ['ocrspace_engine1'], deprecatedNames: [], ocrSpace: true },
@@ -100,8 +104,8 @@ export const ocrLanguageTag = (code?: string): string | undefined =>
  * 'builtin_mac' (Apple Vision) on macOS, else 'builtin_win'
  * (Windows.Media.Ocr; on Linux both local ids run the cross-platform engine).
  */
-export const osLocalOcrEngineName = (): 'builtin_mac' | 'builtin_win' =>
-  isMac() ? 'builtin_mac' : 'builtin_win'
+export const osLocalOcrEngineName = (): (typeof OS_LOCAL_OCR_ENGINE_NAMES)[keyof typeof OS_LOCAL_OCR_ENGINE_NAMES] =>
+  isMac() ? OS_LOCAL_OCR_ENGINE_NAMES.mac : OS_LOCAL_OCR_ENGINE_NAMES.windows
 
 /**
  * Return the engine name a classic OCR engine number selects (the OS reader's
