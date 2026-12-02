@@ -39,7 +39,7 @@ interface ComputerUseServiceParams {
   value: any
   captureScreenShotFunction: ComputerUseParams['captureScreenShotFunction']
   isDesktop: boolean
-  logMessage?: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
+  logMessage?: ComputerUseParams['logMessage']
   getTerminationRequest?: ComputerUseSamplingParams['getTerminationRequest']
 }
 
@@ -145,7 +145,7 @@ const currentPlayUID = (): number | null => {
 }
 
 export class ComputerUseService {
-  private _logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
+  private _logMessage: ComputerUseParams['logMessage']
   private currentLoop = 0
   // Captured at construction, i.e. inside the play() that runs the
   // aiComputerUse command this loop serves.
