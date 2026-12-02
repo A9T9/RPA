@@ -1,8 +1,22 @@
 // Scales screenshots down to the pixel ceiling every vision provider is sent
 // at: a full-resolution screenshot is mostly wasted tokens, and every provider
-// bills for them.
+// bills for them. Reads the coordinate pairs a vision model names in that
+// scaled image's space out of its reply.
 
 export const MAX_PIXELS = 1191888
+
+// Coordinate pair formats in a reply, most explicit first: "x=412 y=660",
+// "(412, 660)", then a bare "412,660" whose numbers stand clear of words.
+const COORD_PAIR_PATTERNS = [
+  /x\s*[=:]\s*(\d+)\s*[, ]\s*y\s*[=:]\s*(\d+)/i,
+  /\(\s*(\d+)\s*,\s*(\d+)\s*\)/,
+  /\b(\d{1,5})\s*,\s*(\d{1,5})\b/
+]
+
+/**
+ * A point in image pixels.
+ */
+export type Coord = { x: number; y: number }
 
 /**
  * Bytes and sizes of an image after scaling it to the pixel ceiling.
@@ -55,4 +69,33 @@ export async function scaleForVision (imageBuffer: ArrayBuffer): Promise<Process
   }
 
   return result
+}
+
+/**
+ * Read the first coordinate pair one reply part names. Returns nothing rather
+ * than a number scraped out of prose, so a match needs two integers close
+ * together.
+ * @param part one `|||`-separated part of a model reply
+ * @returns the pair, or undefined when the part names none
+ */
+function parseCoordPair (part: string): Coord | undefined {
+  const match = COORD_PAIR_PATTERNS
+    .map((pattern) => pattern.exec(part))
+    .find((candidate): candidate is RegExpExecArray => candidate !== null)
+  return match === undefined ? undefined : { x: parseInt(match[1], 10), y: parseInt(match[2], 10) }
+}
+
+/**
+ * Read the coordinate pairs out of a vision model reply. The prompts ask for
+ * "x,y|||" per point, but models embellish — "(412, 660)", "x=412 y=660", a
+ * sentence around it — so each `|||`-separated part yields the first plausible
+ * pair it holds, and parts holding none drop out.
+ * @param text the model's reply
+ * @returns one pair per reply part that names one, in reply order
+ */
+export function parseCoordPairs (text: string): Coord[] {
+  return text
+    .split('|||')
+    .map((part) => parseCoordPair(part))
+    .filter((coord): coord is Coord => coord !== undefined)
 }

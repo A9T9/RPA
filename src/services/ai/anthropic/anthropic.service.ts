@@ -1,8 +1,8 @@
 import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
 import { MessageParam } from '@anthropic-ai/sdk/resources'
-import { parseCoordinates, scaleImageIfNeeded } from './anthropic_image_geometry'
-import { scaleForVision } from '../vision_image_scale'
+import { scaleImageIfNeeded } from './anthropic_image_geometry'
+import { parseCoordPairs, scaleForVision } from '../vision_image_scale'
 // import sharp, { Metadata } from 'sharp'
 
 import { ANTHROPIC } from '@/common/constant'
@@ -224,7 +224,8 @@ class AnthropicService {
       }
 
       // Parse coordinates
-      const { coords: scaledCoords, isSinglePoint } = parseCoordinates(responseText)
+      const scaledCoords = parseCoordPairs(responseText)
+      const isSinglePoint = scaledCoords.length === 1
 
       if (!mainImageData || scaledCoords.length === 0) {
         console.log('Could not parse coordinates')
@@ -309,7 +310,7 @@ class AnthropicService {
 
       console.log('Computer Use API response:', computerUseText)
 
-      const computerUseCoords = parseCoordinates(computerUseText)
+      const computerUseCoords = parseCoordPairs(computerUseText)
 
       // let macScaleFactor =  await getNativeXYAPI().getScalingFactor()
 
@@ -317,19 +318,19 @@ class AnthropicService {
       // console.log('macScaleFactor', macScaleFactor)
 
       // Scale coordinates back to original size
-      const originalComputerUseCoords = computerUseCoords.coords.map((coord) => ({
+      const originalComputerUseCoords = computerUseCoords.map((coord) => ({
         x: Math.round(coord.x / scaled.scaleFactor / window.devicePixelRatio),
         y: Math.round(coord.y / scaled.scaleFactor / window.devicePixelRatio)
       }))
 
       // Log coordinates
       console.log('Computer Use API coordinates:')
-      if (computerUseCoords.coords.length > 0) {
+      if (computerUseCoords.length > 0) {
         if (scaled.scaleFactor !== 1) {
-          console.log(`Scaled position: ${computerUseCoords.coords[0].x}, ${computerUseCoords.coords[0].y}`)
+          console.log(`Scaled position: ${computerUseCoords[0].x}, ${computerUseCoords[0].y}`)
           console.log(`Original position: ${originalComputerUseCoords[0].x}, ${originalComputerUseCoords[0].y}`)
         } else {
-          console.log(`Position: ${computerUseCoords.coords[0].x}, ${computerUseCoords.coords[0].y}`)
+          console.log(`Position: ${computerUseCoords[0].x}, ${computerUseCoords[0].y}`)
         }
       }
 
