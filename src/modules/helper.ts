@@ -4,7 +4,7 @@ import { getDesktopDipAnchor, physToDipPoint, getDesktopCaptureHint, findDisplay
 import { showDesktopBorder, showDesktopSearchAreaDip } from '@/services/desktop_border'
 import { scaleRect, subImage } from '@/common/dom_utils'
 import csIpc from '@/common/ipc/ipc_cs'
-import { delay, isLinux } from '@/common/ts_utils'
+import { delay, isLinux, isWindows } from '@/common/ts_utils'
 import { Point } from '@/common/types'
 import { ensureExtName, getPageDpi } from '@/common/utils'
 import Ext from '@/common/web_extension'
@@ -158,7 +158,7 @@ export const withDesktopCaptureCover = async <T>(fn: () => Promise<T>): Promise<
 // already ARE points; the anchor is null there and the fallback divides by
 // scaleFactor 1 (a no-op), keeping old behavior.
 const displayPointRect = (d: any): { x: number; y: number; width: number; height: number } => {
-  const s = /windows/i.test(window.navigator.userAgent) && d.scaleFactor > 0 ? d.scaleFactor : 1
+  const s = isWindows() && d.scaleFactor > 0 ? d.scaleFactor : 1
   return { x: d.x / s, y: d.y / s, width: d.width / s, height: d.height / s }
 }
 
