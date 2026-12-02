@@ -105,6 +105,7 @@ export const runAnthropic = async (turn: ProviderTurn, providerConfig: AIProvide
     if (!toolUses.length) return
 
     const toolResults: any[] = []
+    const errorScreenBlocks: any[] = []
     for (const toolUse of toolUses as any[]) {
       if (turn.orphaned()) return
       // Stop pressed mid-turn: the assistant message with its tool_use
@@ -138,10 +139,20 @@ export const runAnthropic = async (turn: ProviderTurn, providerConfig: AIProvide
 
       const content: any[] = [{ type: 'text', text: result.text }]
       if (result.base64Image) {
-        content.push({
+        const image = {
           type: 'image',
           source: { type: 'base64', media_type: 'image/png', data: result.base64Image }
-        })
+        }
+
+        // Anthropic refuses a tool_result marked is_error that holds any
+        // non-text block, so a failed tool's screenshot follows the tool
+        // results in the same user message, captioned with its call;
+        // isError is true for a failure and false or absent for success.
+        if (result.isError === true) {
+          errorScreenBlocks.push({ type: 'text', text: `Screen after the failed ${toolUse.name} call:` }, image)
+        } else {
+          content.push(image)
+        }
       }
 
       toolResults.push({
@@ -152,7 +163,7 @@ export const runAnthropic = async (turn: ProviderTurn, providerConfig: AIProvide
       })
     }
 
-    turn.messages.push({ role: 'user', content: toolResults })
+    turn.messages.push({ role: 'user', content: [...toolResults, ...errorScreenBlocks] })
   }
 
   turn.params.logMessage('E501: AI stopped after 50 loops. Send a follow-up request to continue, or split the task into smaller steps.', 'ai')
