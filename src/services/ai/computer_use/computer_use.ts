@@ -1,5 +1,5 @@
 import { ComputerUseMessageType } from './model'
-import { scaleForVision } from '../vision_image_scale'
+import { scaleForVision, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 
 export interface ComputerUseActionResult {
   success: boolean
@@ -222,7 +222,7 @@ class ComputerUse {
     this.params.logMessage('Screenshot taken', 'user', 'result')
     // console.log('imageBuffer:>> ', imageBuffer)
 
-    const processedImage = await scaleForVision(imageBuffer)
+    const processedImage = await scaleForVision(VISION_PIXEL_BUDGET, imageBuffer)
     this.scaleFactor = processedImage.scaleFactor || 1
     this.lastImageSize = { width: processedImage.scaledWidth, height: processedImage.scaledHeight }
 

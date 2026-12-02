@@ -23,7 +23,7 @@ import { isXModuleOcrAvailable } from '@/modules/ocr'
 // engine since 10.0.151; green/pink requests hard-fail with E347).
 import { searchImageInExtensionRouted as searchImageInExtension } from '@/services/vision2/router'
 import ComputerUse from '../computer_use/computer_use'
-import { MAX_PIXELS, scaleForVision } from '../vision_image_scale'
+import { MAX_PIXELS, scaleForVision, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 import { ComputerUseMessageType } from '../computer_use/model'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
@@ -2615,7 +2615,7 @@ export class MacroAgentTools {
       const strip = new Jimp({ width: totalW, height: H, color: 0x202020ff })
       let x = 0
       imgs.forEach((im) => { strip.composite(im, x, 0); x += im.bitmap.width + GAP })
-      const processed = await scaleForVision(await strip.getBuffer('image/png'))
+      const processed = await scaleForVision(VISION_PIXEL_BUDGET, await strip.getBuffer('image/png'))
       const names = ['_run_last-2', '_run_last-1', '_run_last'].slice(-frames.length)
       const captions = frames.map((fr, i) => `${i + 1} (${names[i]}.png, ${fr.scope}): ${fr.label || fr.tag}`).join(' | ')
       return {
@@ -2928,7 +2928,7 @@ export class MacroAgentTools {
       const insetPt = lastPt || firstImgPt || firstOcrPt
       if (insetPt) await this.addClickInset(image, insetPt.x, insetPt.y)
 
-      const processed = await scaleForVision(await image.getBuffer('image/png'))
+      const processed = await scaleForVision(VISION_PIXEL_BUDGET, await image.getBuffer('image/png'))
       const f = processed.scaleFactor || 1
       const firstShown = points.length - arrowPts.length
       const where = arrowPts
@@ -3788,7 +3788,7 @@ export class MacroAgentTools {
       markLegend = '\n(marks: "elements" needs the browser scope — a desktop capture has no DOM to number.)'
     }
 
-    const processed = await scaleForVision(modelBuffer)
+    const processed = await scaleForVision(VISION_PIXEL_BUDGET, modelBuffer)
     this.lastShot = {
       raw,
       scaleFactor: processed.scaleFactor || 1,
@@ -3926,7 +3926,7 @@ export class MacroAgentTools {
       this.lastShot = { ...this.lastShot, originX: 0, originY: 0, scaleFactor: this.lastShot.baseScale }
       const { Jimp: J } = await import('jimp')
       const full = await J.read(this.lastShot.raw)
-      const shown = await scaleForVision(await full.getBuffer('image/png'))
+      const shown = await scaleForVision(VISION_PIXEL_BUDGET, await full.getBuffer('image/png'))
       this.params.logMessage('Back to the full view', 'user', 'result')
       return {
         text: `Full view (${shown.scaledWidth}x${shown.scaledHeight} px) — your region covered the whole screenshot, so this is the overview rather than a magnification.${this.screenScaleNote(shown.scaleFactor || 1, this.captureScale(this.lastShot.desktop, this.lastShot.width), this.lastShot.desktop)}`,

@@ -7,7 +7,7 @@ import { chatCompletionsUrl } from '@/common/uiv_link'
 import { uivInstallHeader } from '@/services/ai/uivision_free_tier'
 import { CoordSpace, coordSpaceForModel } from '@/services/ai/openai_compatible/sampling'
 import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from '@/services/ai/openai_compatible/reasoning'
-import { Coord, parseCoordPairs, scaleForVision } from '@/services/ai/vision_image_scale'
+import { Coord, parseCoordPairs, scaleForVision, VISION_PIXEL_BUDGET } from '@/services/ai/vision_image_scale'
 
 // OpenAI-compatible vision calls for aiPrompt and aiScreenXY.
 //
@@ -65,7 +65,7 @@ export async function askOpenAICompatible (
       imageScales.push(null)
       continue
     }
-    const scaled = await scaleForVision(buffer)
+    const scaled = await scaleForVision(VISION_PIXEL_BUDGET, buffer)
     imageScales.push({ scaleFactor: scaled.scaleFactor, width: scaled.scaledWidth, height: scaled.scaledHeight })
     content.push({ type: 'image_url', image_url: { url: toDataUrl(scaled.scaledBuffer) } })
   }
@@ -188,7 +188,7 @@ export async function visionLocate (
   imageBuffer: ArrayBuffer,
   promptText: string
 ): Promise<VisionResult> {
-  const scaled = await scaleForVision(imageBuffer)
+  const scaled = await scaleForVision(VISION_PIXEL_BUDGET, imageBuffer)
 
   // Prompt wording follows the CONFIGURED model's convention (the free tier
   // hides the real model until the response arrives — a Qwen that gets the
