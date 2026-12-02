@@ -40,7 +40,7 @@ import { getMacroMonitor } from '@/services/player/monitor/macro_monitor'
 import { hasUnsavedMacro } from '@/recomputed'
 import { store } from '@/redux'
 import { searchVision } from '@/search_vision'
-import { ocrEngineNameForNumber, ocrLanguageTag, ocrMatchRect, osLocalOcrEngineName, searchTextInOCRResponse } from '@/services/ocr'
+import { isOcrSpaceEngine, listedOcrEngineNames, ocrEngineNameForNumber, ocrEngineNumberForName, ocrLanguageTag, ocrMatchRect, osLocalOcrEngineName, searchTextInOCRResponse } from '@/services/ocr'
 import { OcrHighlightType } from '@/services/ocr/types'
 import { delayMs, setIn, dataURItoBlob, ensureExtName, cloneSerializableLocalStorage } from '@/common/utils'
 import { subImage } from '@/common/dom_utils'
@@ -4703,18 +4703,6 @@ async function runAiCommand (cmd, promptText) {
 // the state this replaces — and a macro pasted over from the classic side
 // would run with a reader nobody chose. The error names the replacement, so
 // the fix is the next thing you read.
-const OCR_ENGINE_NAMES = {
-  builtin:          98, // cross-platform ocrs in the XModule host — the SAME recognition on every OS
-  javascript:       98, // deprecated alias (the removed Tesseract engine's name)
-  builtin_win:      99, // OS reader: Windows.Media.Ocr
-  builtin_mac:      99, // OS reader: Apple Vision
-  xmodule:          99, // deprecated alias of builtin_win/builtin_mac
-  aiprovider:       90, // the configured AI provider as OCR engine (task 'aiocr')
-  ocrspace_engine1:  1,
-  ocrspace_engine2:  2,
-  ocrspace_engine3:  3
-}
-const OCR_ENGINE_LIST = Object.keys(OCR_ENGINE_NAMES).filter(n => n !== 'javascript' && n !== 'xmodule').map(n => `'${n}'`).join(', ')
 
 // undefined when the caller passed nothing — the difference between "no engine
 // asked for" and "this engine asked for" decides the desktop-scope default
@@ -4723,17 +4711,19 @@ const resolveOcrEngine = (value, where) => {
   if (value === undefined || value === null || value === '') return undefined
 
   const key = String(value).trim().toLowerCase()
-  if (Object.prototype.hasOwnProperty.call(OCR_ENGINE_NAMES, key)) {
-    return OCR_ENGINE_NAMES[key]
+  const engineNumber = ocrEngineNumberForName(key)
+  if (engineNumber !== undefined) {
+    return engineNumber
   }
 
+  const validNames = listedOcrEngineNames().map(n => `'${n}'`).join(', ')
   const named = ocrEngineNameForNumber(key)
   if (named !== undefined) {
     throw new Error(
-      `${where}: {engine: ${JSON.stringify(value)}} — engine NUMBERS are classic-macro syntax. A JS script names its reader: {engine: '${named}'}. Valid: ${OCR_ENGINE_LIST}`
+      `${where}: {engine: ${JSON.stringify(value)}} — engine NUMBERS are classic-macro syntax. A JS script names its reader: {engine: '${named}'}. Valid: ${validNames}`
     )
   }
-  throw new Error(`${where}: unknown OCR engine ${JSON.stringify(value)}. Valid: ${OCR_ENGINE_LIST}`)
+  throw new Error(`${where}: unknown OCR engine ${JSON.stringify(value)}. Valid: ${validNames}`)
 }
 
 // ---------------------------------------------------------------------------
@@ -4891,7 +4881,7 @@ function parsedResultsToText (response) {
 // rather than settling for the bad read.
 function ocrSpaceUpgradeNote () {
   const cfg = store.getState().config || {}
-  if ([1, 2, 3].includes(cfg.ocrEngine)) return '' // already reading with OCR.Space
+  if (isOcrSpaceEngine(cfg.ocrEngine)) return '' // already reading with OCR.Space
   const osLocalOcr = `{engine: '${osLocalOcrEngineName()}'}`
   const xmoduleHint = cfg.ocrEngine == 99
     ? ''
