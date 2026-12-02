@@ -1,5 +1,5 @@
 import { ComputerUseMessageType } from './model'
-import { scaleForVision, VISION_PIXEL_BUDGET } from '../vision_image_scale'
+import { ProcessedImageResult, scaleForVision, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 
 export interface ComputerUseActionResult {
   success: boolean
@@ -9,7 +9,7 @@ export interface ComputerUseActionResult {
 
 interface ComputerUseParams {
  captureScreenShotFunction: () => Promise<ArrayBuffer>
- handleMouseAction: (action: any, scaleFactor: number) => Promise<ComputerUseActionResult>
+ handleMouseAction: (action: any, capture: ProcessedImageResult | null) => Promise<ComputerUseActionResult>
  handleKeyboardAction: (action: any) => Promise<ComputerUseActionResult>
  logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
 }
@@ -19,7 +19,9 @@ class ComputerUse {
   lastCoords: any
   config: any
   keyMap: any
-  scaleFactor: number
+  // The last screenshot as scaled for the model, null before the first one;
+  // a mouse action maps the model's point back through it
+  capture: ProcessedImageResult | null = null
   // Dimensions of the last screenshot as sent to the model — needed to
   // convert normalized (0-1000) coordinates some models return (e.g. Gemini)
   lastImageSize: { width: number; height: number } | null = null
@@ -27,7 +29,6 @@ class ComputerUse {
   constructor( private params: ComputerUseParams  ) {
     this.screenshotCount = 0
     this.lastCoords = null
-    this.scaleFactor = 1
     this.config = {
       timeoutSeconds: 30,
       closeRPA: false,
@@ -189,7 +190,7 @@ class ComputerUse {
 
         case 'mouse':
           this.params.logMessage('Taking screenshot', 'status')
-          return await this.params.handleMouseAction(action, this.scaleFactor)
+          return await this.params.handleMouseAction(action, this.capture)
 
         case 'capture':
           return await this.handleScreenshot()
@@ -223,7 +224,7 @@ class ComputerUse {
     // console.log('imageBuffer:>> ', imageBuffer)
 
     const processedImage = await scaleForVision(VISION_PIXEL_BUDGET, imageBuffer)
-    this.scaleFactor = processedImage.scaleFactor || 1
+    this.capture = processedImage
     this.lastImageSize = { width: processedImage.scaledWidth, height: processedImage.scaledHeight }
 
     console.log('processedImage:>> ', processedImage)

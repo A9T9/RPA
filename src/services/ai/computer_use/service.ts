@@ -6,7 +6,7 @@ import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import Sampling, { ClaudeSamplingMessage, SamplingError, SamplingParams } from './sampling'
 import OpenAICompatSampling, { ISamplingEngine } from '../openai_compatible/sampling'
-import { unscaleCoord } from '../vision_image_scale'
+import { ProcessedImageResult, unscaleCoord } from '../vision_image_scale'
 import {
   getInstallIdSync,
   getProKey,
@@ -223,19 +223,38 @@ export class ComputerUseService {
     this.createNewSampling()
   }
 
-  handleMouseAction = async (action: any, scaleFactor: number) => {
+  /**
+   * Returns the divisor mapping a point in the image sent to the model to the
+   * click command's unit: CSS px in browser scope, DIP screen points on the
+   * desktop.
+   * @param capture the last screenshot as scaled for the model
+   * @returns the image scale factor times the capture's px per click unit
+   */
+  captureToClickFactor = (capture: ProcessedImageResult): number => {
+    let clickScale: number
+    if (!this.params.isDesktop) {
+      // browser scope clicks in CSS px; the capture file holds device px
+      clickScale = window.devicePixelRatio
+    } else {
+      // desktop clicks in DIP screen points, so divide by the capture's px per
+      // point measured off its width, as ai.find does; ai.find also divides a
+      // Linux answer by devicePixelRatio, its live-measured correction for the
+      // desktop click path multiplying by it
+      const captureScale = window.screen.width > 0 ? capture.originalWidth / window.screen.width : 1
+      clickScale = isLinux() ? window.devicePixelRatio * captureScale : captureScale
+    }
+    return capture.scaleFactor * clickScale
+  }
+
+  handleMouseAction = async (action: any, capture: ProcessedImageResult | null) => {
+    if (capture === null) {
+      throw new Error('aiComputerUse mouse action arrived before any screenshot: no capture scale exists to map its point to the screen; take a screenshot first')
+    }
+
     const isDesktop = this.params.isDesktop
     console.log('#220 isDesktop:>> ', isDesktop)
-    console.log('scaleFactor:>> ', scaleFactor)
 
-    // Windows and macOS desktop captures are DPI-virtualized logical px, the
-    // unit the desktop click path takes; a Linux portal capture is physical
-    // px, and browser scope clicks in CSS px, so both divide by
-    // devicePixelRatio, as the aiScreenXY handler in run_command.ts does
-    const originalCoords = unscaleCoord(
-      action,
-      (isLinux() || !isDesktop) ? scaleFactor * window.devicePixelRatio : scaleFactor
-    )
+    const originalCoords = unscaleCoord(action, this.captureToClickFactor(capture))
 
     console.log('originalCoords:>> ', originalCoords)
 
@@ -299,7 +318,7 @@ export class ComputerUseService {
         console.log('handleMouseAction:>> result:>> ', result)
 
         // don't show trailing zeros
-        const _scaleFactor = scaleFactor.toFixed(5).replace(/\.0+$/, '')
+        const _scaleFactor = capture.scaleFactor.toFixed(5).replace(/\.0+$/, '')
 
         this._logMessage(`${uiVisionCmd} ${originalCoords.x},${originalCoords.y} (Scale factor: ${_scaleFactor})`, 'user', 'result')
         return {
