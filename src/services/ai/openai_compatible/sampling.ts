@@ -115,12 +115,7 @@ class OpenAICompatSampling implements ISamplingEngine {
 
   constructor(private params: OpenAICompatSamplingParams) {
     this.apiKey = params.apiKey
-    this.computer = new ComputerUse({
-      captureScreenShotFunction: params.captureScreenShotFunction,
-      handleMouseAction: params.handleMouseAction,
-      handleKeyboardAction: params.handleKeyboardAction,
-      logMessage: params.logMessage
-    })
+    this.computer = new ComputerUse(params)
   }
 
   setAPIKey(apiKey: string) {
