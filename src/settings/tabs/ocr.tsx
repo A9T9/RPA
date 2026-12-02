@@ -12,19 +12,13 @@ import CONFIG from '@/config'
 import * as actions from '@/actions'
 import { Actions, Actions as simpleActions } from '@/actions/simple_actions'
 import { isCVTypeForDesktop } from '@/common/cv_utils'
+import { currentDesktopOs } from '@/common/ts_utils'
 import { cn } from '@/common/utils'
 import { ocrViewport, isXModuleOcrAvailable } from '@/modules/ocr'
 import { store } from '@/redux'
 import { isOcrSpaceFreeKey, testOcrSpaceAPIKey, installedLocalOcrLanguages } from '@/services/ocr'
 import { ocrLanguageOptions } from '@/services/ocr/languages'
 import { State } from '@/reducers/state'
-
-const OSType = (() => {
-  const ua = window.navigator.userAgent
-  if (/windows/i.test(ua)) return 'windows'
-  if (/mac/i.test(ua)) return 'mac'
-  return 'linux'
-})()
 
 interface OcrTabProps {
   config: { [key: string]: any }
@@ -180,9 +174,9 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
             {/* id 99: the OS reader (Windows.Media.Ocr / Apple Vision).
                 On Linux there is no separate OS reader — both ids run the
                 cross-platform engine, so only one local option is shown. */}
-            {OSType !== 'linux' ? (
+            {currentDesktopOs() !== 'linux' ? (
               <Radio value="99" onClick={() => this.onChangeDefaultOCREngine('99')}>
-                {OSType === 'mac'
+                {currentDesktopOs() === 'mac'
                   ? <>Built-in local macOS OCR (ID &ldquo;builtin_mac&rdquo;)</>
                   : <>Built-in local Windows OCR (ID &ldquo;builtin_win&rdquo;)</>}
               </Radio>

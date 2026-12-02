@@ -30,7 +30,7 @@ import { runDownloadLog } from './services/ocr'
 import { commandWithoutBaseUrl } from './models/test_case_model'
 import storage from './common/storage'
 import { delay, randomName, dataURItoBlob, getPageDpi, parseQuery } from './common/utils'
-import { parseBoolLike, flow, until, guardVoidPromise } from './common/ts_utils'
+import { parseBoolLike, flow, until, guardVoidPromise, currentDesktopOs } from './common/ts_utils'
 import { fromJSONString, fromHtml } from './common/convert_utils'
 import { runScript } from './modules/script_runner'
 import * as C from './common/constant'
@@ -455,17 +455,10 @@ const genPlayerPlayCallback = ({ options,installed}) => {
       const text        = [logTitle, '###', ...logContent].join('\n')
 
       if (isFullPath) {              
-        const ua = window.navigator.userAgent
         const path = options.savelog;
-
-        function os() {
-          if (/windows/i.test(ua))  return 'windows'
-          if (/mac/i.test(ua))      return 'mac'
-          return 'linux'
-        }
         
         if (installed && installed!=undefined )  {
-          let osType = os();
+          let osType = currentDesktopOs();
           runDownloadLog(text,path,osType)
           .then(data => {
             return getDownloadMan().prepareDownload(options.savelog)

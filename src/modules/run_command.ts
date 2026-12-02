@@ -17,6 +17,7 @@ import { getPlayer } from '@/common/player'
 import { activateTab } from '@/common/tab_utils'
 import {
   compose,
+  currentDesktopOs,
   flatten,
   id,
   isLinux,
@@ -2188,17 +2189,10 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
           .then((data) => {
             const { installed } = data
             const text = store.getState().logs.map(renderLog).join('\n')
-            const ua = window.navigator.userAgent
             const path = target.split('path=')[1]
 
-            function os() {
-              if (/windows/i.test(ua)) return 'windows'
-              if (/mac/i.test(ua)) return 'mac'
-              return 'linux'
-            }
-
             if (installed) {
-              let osType = os()
+              let osType = currentDesktopOs()
               runDownloadLog(text, path, osType).then((data) => {
                 log(data)
               })

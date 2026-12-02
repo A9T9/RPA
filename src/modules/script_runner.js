@@ -9,7 +9,7 @@ import { isCVTypeForDesktop } from '@/common/cv_utils'
 import { getStorageManager, StorageStrategyType } from '@/services/storage'
 import csIpc from '@/common/ipc/ipc_cs'
 import { getPlayer, Player } from '@/common/player'
-import { milliSecondsToStringInSecond, safeUpdateIn, isMac as isMacOS, isWindows as isWindowsOS, isLinux as isLinuxOS } from '@/common/ts_utils'
+import { milliSecondsToStringInSecond, safeUpdateIn, currentDesktopOs, isMac as isMacOS, isWindows as isWindowsOS, isLinux as isLinuxOS } from '@/common/ts_utils'
 import { getNativeFileSystemAPI } from '@/services/filesystem'
 import { getNativeXYAPI } from '@/services/xy'
 import { findBeaconRect } from '@/services/xy/beacon'
@@ -3871,12 +3871,7 @@ async function startScriptSession (tab) {
     '!WaitForVisible': false,
     '!StringEscape': true,
     '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-    '!OS': (() => {
-      const ua = window.navigator.userAgent
-      if (/windows/i.test(ua)) return 'windows'
-      if (/mac/i.test(ua)) return 'mac'
-      return 'linux'
-    })(),
+    '!OS': currentDesktopOs(),
     ...scriptScopeOverrides // a uiv.setVar'd timeout still wins
   }, true)
 
@@ -8368,12 +8363,7 @@ export async function runScript (code, opts = {}) {
       const cfg = store.getState().config
       getVarsInstance().set({
         '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-        '!OS': (() => {
-          const ua = window.navigator.userAgent
-          if (/windows/i.test(ua)) return 'windows'
-          if (/mac/i.test(ua)) return 'mac'
-          return 'linux'
-        })(),
+        '!OS': currentDesktopOs(),
         '!TIMEOUT_PAGELOAD': parseFloat(cfg.timeoutPageLoad),
         '!TIMEOUT_WAIT': parseFloat(cfg.timeoutElement),
         '!TIMEOUT_MACRO': parseFloat(cfg.timeoutMacro),
