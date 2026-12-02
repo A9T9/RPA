@@ -29,7 +29,7 @@ export function parseCoordinates(responseText: string): Coordinates {
       }
       return null
     })
-    .filter((coord) => coord !== null)
+    .filter((coord): coord is Coordinates['coords'][number] => coord !== null)
 
   return {
     coords: coordinates,
