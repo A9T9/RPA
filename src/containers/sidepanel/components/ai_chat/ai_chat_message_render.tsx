@@ -7,6 +7,7 @@ import { faCopy } from '@fortawesome/free-solid-svg-icons/faCopy'
 import { faPen } from '@fortawesome/free-solid-svg-icons/faPen'
 
 import clipboard from '@/common/clipboard'
+import { fitFactorWithin } from '@/common/ts_utils'
 import { MarkdownView } from '@/components/markdown_view'
 import { openSettings } from '@/ext/common/tab'
 import { isXModuleOcrAvailable } from '@/modules/ocr'
@@ -49,7 +50,7 @@ export const visionImageStyle = ({ width, height }: ConversationImage): React.CS
   const w = Math.max(1, width)
   const h = Math.max(1, height)
   const up = Math.max(1, VISION_IMAGE_MIN_SIDE / Math.max(w, h))
-  const scale = up * Math.min(1, VISION_IMAGE_MAX_WIDTH / (w * up), VISION_IMAGE_MAX_HEIGHT / (h * up))
+  const scale = up * fitFactorWithin({ width: w * up, height: h * up }, { width: VISION_IMAGE_MAX_WIDTH, height: VISION_IMAGE_MAX_HEIGHT })
   const rendering: 'pixelated' | 'auto' = scale > 1 ? 'pixelated' : 'auto'
   // WIDTH ONLY, height comes from the CSS (height: auto). The panel can be
   // dragged to its 260px minimum, narrower than this width plus the 56px of
