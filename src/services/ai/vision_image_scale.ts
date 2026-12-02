@@ -146,5 +146,16 @@ export function denormalizeCoord (coord: Coord, width: number, height: number): 
  * @returns the point in original-image pixels, rounded to the nearest pixel
  */
 export function unscaleCoord (coord: Coord, scaleFactor: number): Coord {
-  return { x: Math.round(coord.x / scaleFactor), y: Math.round(coord.y / scaleFactor) }
+  return { x: unscaleLength(coord.x, scaleFactor), y: unscaleLength(coord.y, scaleFactor) }
+}
+
+/**
+ * Divide the factor an image was scaled by back out of a length measured in
+ * the scaled image, giving whole pixels of the original image.
+ * @param length the length in scaled-image pixels
+ * @param scaleFactor the factor the sent image was scaled by
+ * @returns the length in original-image pixels, rounded to the nearest pixel
+ */
+export function unscaleLength (length: number, scaleFactor: number): number {
+  return Math.round(length / scaleFactor)
 }
