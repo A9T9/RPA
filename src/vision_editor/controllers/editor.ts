@@ -1,4 +1,5 @@
-import { Rect, BoxAnchorPosition, Point, Box, BoxState } from './box'
+import { BoxAnchorPosition, Box, BoxState } from './box'
+import { Point, Rect } from '../../common/types'
 import { GreenBox } from './green_box'
 import { PinkBox } from './pink_box'
 import { setIn, uid, compose, updateIn } from '../../common/ts_utils';
