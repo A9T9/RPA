@@ -3,7 +3,7 @@
 // tokens, and every provider bills for them. Reads the coordinate pairs a vision model names in that
 // scaled image's space out of its reply, and maps them back to original-image pixels.
 
-export const MAX_PIXELS = 1191888
+const MAX_PIXELS = 1191888
 
 // Extent of the normalized coordinate space some models answer in: 0,0 is the
 // top-left of the image and this value on both axes its bottom-right.
