@@ -7,7 +7,7 @@ import { chatCompletionsUrl } from '@/common/uiv_link'
 import { uivInstallHeader } from '@/services/ai/uivision_free_tier'
 import { CoordSpace, coordSpaceForModel } from '@/services/ai/openai_compatible/sampling'
 import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from '@/services/ai/openai_compatible/reasoning'
-import { Coord, denormalizeCoord, parseCoordPairs, scaleForVision, unscaleCoord, VISION_PIXEL_BUDGET } from '@/services/ai/vision_image_scale'
+import { denormalizeCoord, noCoordsResult, parseCoordPairs, scaleForVision, unscaleCoord, VISION_PIXEL_BUDGET, VisionResult } from '@/services/ai/vision_image_scale'
 
 // OpenAI-compatible vision calls for aiPrompt and aiScreenXY.
 //
@@ -21,12 +21,6 @@ import { Coord, denormalizeCoord, parseCoordPairs, scaleForVision, unscaleCoord,
 // This module is the other half. The Anthropic path stays exactly as it was
 // (see AnthropicService) — it is what the demos were tuned against — and
 // everything else comes through here.
-
-export type VisionResult = {
-  coords: Coord[]
-  isSinglePoint?: boolean
-  aiResponse: string
-}
 
 const toDataUrl = (buffer: ArrayBuffer): string =>
   `data:image/png;base64,${Buffer.from(buffer as any).toString('base64')}`
@@ -205,7 +199,7 @@ export async function visionLocate (
   const rawCoords = parseCoordPairs(answer.text).slice(0, 1)
 
   if (!rawCoords.length) {
-    return { coords: [{ x: 0, y: 0 }], isSinglePoint: false, aiResponse: answer.text }
+    return noCoordsResult(answer.text)
   }
 
   // Two conversions, in order: (1) the model's coordinate convention into

@@ -2,15 +2,9 @@ import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
 import { MessageParam } from '@anthropic-ai/sdk/resources'
 import { ANTHROPIC_SCREEN_BOUNDS } from './anthropic_image_geometry'
-import { parseCoordPairs, scaleForVision, unscaleCoord, VISION_PIXEL_BUDGET } from '../vision_image_scale'
+import { noCoordsResult, parseCoordPairs, scaleForVision, unscaleCoord, VISION_PIXEL_BUDGET, VisionResult } from '../vision_image_scale'
 
 import { ANTHROPIC } from '@/common/constant'
-
-type ProcessImageResult = {
-  coords: Array<{ x: number; y: number }>
-  isSinglePoint?: boolean
-  aiResponse: string
-}
 
 export const NO_ANTHROPIC_API_KEY_ERROR = `E351: No Anthropic API key entered.`
 
@@ -158,7 +152,7 @@ class AnthropicService {
     mainImageBuffer: ArrayBuffer | null,
     searchImageBuffer: ArrayBuffer | null,
     promptText: string
-  ): Promise<ProcessImageResult> {
+  ): Promise<VisionResult> {
     const recordCloudCall = captureExecutionCloudCall('anthropic')
     try {
       // Scale images if needed
@@ -226,7 +220,7 @@ class AnthropicService {
 
       if (!mainImageData || scaledCoords.length === 0) {
         console.log('Could not parse coordinates')
-        return { coords: [{ x: 0, y: 0 }], isSinglePoint: false, aiResponse }
+        return noCoordsResult(aiResponse)
       }
 
       // Scale coordinates back to original image size
@@ -252,7 +246,7 @@ class AnthropicService {
     }
   }
 
-  async aiScreenXYProcessImage(imageBuffer: ArrayBuffer, promptText: string): Promise<ProcessImageResult> {
+  async aiScreenXYProcessImage(imageBuffer: ArrayBuffer, promptText: string): Promise<VisionResult> {
     const recordCloudCall = captureExecutionCloudCall('anthropic')
     try {
       const scaled = await scaleForVision(VISION_PIXEL_BUDGET, imageBuffer)
