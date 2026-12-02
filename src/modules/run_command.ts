@@ -109,7 +109,8 @@ import {
   replaceEscapedChar,
   captureImage,
   captureScreenShot,
-  desktopCaptureDisplayOrigin
+  desktopCaptureClickScale,
+  desktopCaptureToClickPoint
 } from './helper'
 import { getDesktopCaptureHint } from '@/services/desktop_dip'
 import { showDesktopBorder, hideDesktopBorder, showDesktopMatchMarksDip, showDesktopInputCue, showDesktopTypeCue, DesktopCueKind } from '@/services/desktop_border'
@@ -2701,44 +2702,34 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                     // PAGE (uiv.evaluate('return innerWidth')) — window here is the
                     // side panel's window, and comparing against it produced a
                     // confident, meaningless "MISMATCH".
-                    // captureScale = captured pixels per screen point, MEASURED
-                    // off the shot rather than assumed from devicePixelRatio
-                    // (which also moves with browser zoom, while the screen
-                    // capture does not).
-                    let captureScale = 1
+                    // captureWidth = captured pixels across, MEASURED off the
+                    // shot so the Windows and macOS desktop click scale is not
+                    // assumed from devicePixelRatio (which also moves with
+                    // browser zoom, while the screen capture does not). A shot
+                    // that cannot be read keeps the screen's own width, a
+                    // click scale of 1 there.
+                    let captureWidth = screen.width
                     try {
                       const { Jimp } = await import('jimp')
                       const shot = await Jimp.read(imageBuffer as any)
 
-                      if (isDesktop && screen.width > 0) {
-                        captureScale = shot.bitmap.width / screen.width
-                      }
+                      captureWidth = shot.bitmap.width
 
                       store.dispatch(act.addLog(
                         'info',
                         `aiScreenXY frame: screenshot ${shot.bitmap.width}x${shot.bitmap.height} px, dpr ${window.devicePixelRatio}` +
                         (isDesktop
-                          ? `, screen ${screen.width}x${screen.height} pt, capture scale ${captureScale.toFixed(2)}`
+                          ? `, screen ${screen.width}x${screen.height} pt, click scale ${desktopCaptureClickScale(captureWidth).toFixed(2)}`
                           : '') +
                         `. Coordinates are in THIS space — compare with the page's own innerWidth/innerHeight.`
                       ))
                     } catch (e) { /* diagnostic only */ }
 
-                    // The model answers in CAPTURE pixels. On Linux the
-                    // portal capture is PHYSICAL screen pixels, but the
-                    // desktop click path multiplies by devicePixelRatio on
-                    // its way to the host (sendDesktopMouseEvent) — so the
-                    // raw answer overshoots by exactly dpr: measured live as
-                    // a uniform 1.25x error on every point by
-                    // Desktop_Ai.Find_ClickAccuracyRange. Pre-divide by dpr
-                    // so the multiply lands back on physical, as the Linux
-                    // beacon click in script_runner.js divides its physical
-                    // find_rectangle match. Windows/Mac desktop answers
-                    // divide by the measured captureScale below instead.
-                    const isLinuxDesktopAnswer = isDesktop && /linux/i.test(window.navigator.userAgent)
-                    const aiDivisor = isLinuxDesktopAnswer ? (window.devicePixelRatio || 1) : 1
-                    const ai1 = (coords[0].x || 0) / aiDivisor
-                    const ai2 = (coords[0].y || 0) / aiDivisor
+                    // The model answers in CAPTURE pixels; a desktop answer
+                    // converts to screen points through
+                    // desktopCaptureToClickPoint below.
+                    const ai1 = coords[0].x || 0
+                    const ai2 = coords[0].y || 0
 
                     let newVars = (() => {
                       vars.set(
@@ -2837,39 +2828,17 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                     // shared with findImage/ocr.findText, and scaling it halved
                     // their already-correct points (0/3 hit in both parts).
                     //
-                    // One MEASURED division on Windows and macOS; a Linux
-                    // answer is already in click points (divided by dpr
-                    // above), and dividing it again by its captureScale
-                    // would land it at 1/dpr of the target. Windows used to
-                    // multiply by devicePixelRatio instead, on the assumption
-                    // that its desktop capture is in logical pixels and
-                    // captureScale stays 1. That holds only at 100%: at 125%
-                    // the XModule still captures physical pixels (2090px wide
-                    // for a 1672pt screen), so captureScale is 1.25 and the old
-                    // line was wrong twice over — wrong direction, wrong source.
-                    // The error was dpr SQUARED: measured with
-                    // DesktopAi.FindClickAccuracyRange at 125%, every point came
-                    // back at 1.5648x its true position (1.25^2 = 1.5625), which
-                    // threw two of three targets clean out of the window.
-                    // At 100% captureScale is 1, so nothing changes there.
-                    // The capture is of the display the BROWSER is on
-                    // (xmodule2), whose global origin is not (0,0) on a
-                    // multi-monitor arrangement — a display left of the
-                    // primary sits at negative global points. Anchor the
-                    // converted point on that origin; {0,0} everywhere else.
-                    // Pass the desktop capture hint, so the origin belongs to
-                    // the display a capture targets even while another app
-                    // holds the foreground.
-                    const desktopOrigin = isDesktop
-                      ? await desktopCaptureDisplayOrigin(await getDesktopCaptureHint())
-                      : { x: 0, y: 0 }
-                    const desktopScale = isLinuxDesktopAnswer ? 1 : captureScale
-                    let ai1ForDesktop = ai1 / desktopScale + desktopOrigin.x
-                    let ai2ForDesktop = ai2 / desktopScale + desktopOrigin.y
+                    // A desktop answer comes down by the desktop click scale and
+                    // anchors on the captured display's origin; a browser
+                    // answer stays in capture pixels.
+                    const desktopScale = desktopCaptureClickScale(captureWidth)
+                    const { x: ai1ForDesktop, y: ai2ForDesktop } = isDesktop
+                      ? await desktopCaptureToClickPoint(captureWidth, { x: ai1, y: ai2 })
+                      : { x: ai1, y: ai2 }
 
-                    // no longer Mac-only: the division is what Windows and
-                    // macOS do now, so the line that explains it has to show
-                    // up wherever the capture is scaled
+                    // every desktop divides by its click scale, so the line
+                    // that explains it has to show up wherever the capture is
+                    // scaled
                     if (isDesktop && desktopScale !== 1) {
                       store.dispatch(act.addLog(
                         'info',

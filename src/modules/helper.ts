@@ -4,7 +4,8 @@ import { getDesktopDipAnchor, physToDipPoint, getDesktopCaptureHint } from '@/se
 import { showDesktopBorder, showDesktopSearchAreaDip } from '@/services/desktop_border'
 import { scaleRect, subImage } from '@/common/dom_utils'
 import csIpc from '@/common/ipc/ipc_cs'
-import { delay } from '@/common/ts_utils'
+import { delay, isLinux } from '@/common/ts_utils'
+import { Point } from '@/common/types'
 import { ensureExtName, getPageDpi } from '@/common/utils'
 import Ext from '@/common/web_extension'
 import { getState } from '@/ext/common/global_state'
@@ -200,6 +201,62 @@ export const desktopCaptureDisplayOrigin = async (
   } catch (e) {
     return { x: 0, y: 0 }
   }
+}
+
+/**
+ * Returns the desktop capture px per click-command screen point.
+ *
+ * A Linux portal capture holds physical px, and sendDesktopMouseEvent
+ * multiplies screen points by devicePixelRatio on its way to the host, so the
+ * scale is devicePixelRatio alone, as the Linux beacon click in
+ * script_runner.js divides its physical find_rectangle match; an undivided
+ * answer overshot by exactly dpr, measured live as a uniform 1.25x error by
+ * Desktop_Ai.Find_ClickAccuracyRange.
+ *
+ * Windows and macOS measure the scale off the capture width: the XModule
+ * captures physical px at any display scaling (2090px wide for a 1672pt
+ * screen at 125%), and macOS Retina captures its backing resolution.
+ * Assuming logical px and multiplying by devicePixelRatio instead put every
+ * point at dpr squared of its position (1.5648x at 125%, measured with
+ * DesktopAi.FindClickAccuracyRange).
+ * @param captureWidth the desktop capture's width in px
+ * @returns capture px per screen point
+ */
+export const desktopCaptureClickScale = (captureWidth: number): number => {
+  let clickScale: number
+  if (isLinux()) {
+    clickScale = window.devicePixelRatio
+  } else if (window.screen.width > 0) {
+    clickScale = captureWidth / window.screen.width
+  } else {
+    // no screen width to measure against: leave capture px unscaled
+    clickScale = 1
+  }
+  return clickScale
+}
+
+/**
+ * Returns the global screen-point origin of the display the desktop capture
+ * shows. The capture follows the browser's display, or the capture hint while
+ * another app holds the foreground, and a display left of or above the
+ * primary sits at negative global points.
+ * @returns the captured display's global DIP origin, looked up through the
+ *   capture hint the screenshot used
+ */
+export const desktopCaptureClickOrigin = async (): Promise<Point> => {
+  return desktopCaptureDisplayOrigin(await getDesktopCaptureHint())
+}
+
+/**
+ * Maps a desktop capture point to the click command's global screen points.
+ * @param captureWidth the desktop capture's width in px
+ * @param capturePoint a point in desktop capture px
+ * @returns the unrounded global screen point
+ */
+export const desktopCaptureToClickPoint = async (captureWidth: number, capturePoint: Point): Promise<Point> => {
+  const clickScale = desktopCaptureClickScale(captureWidth)
+  const origin = await desktopCaptureClickOrigin()
+  return { x: capturePoint.x / clickScale + origin.x, y: capturePoint.y / clickScale + origin.y }
 }
 
 const desktopDisplayOrigin = async (rect: { x: number; y: number; width: number; height: number }): Promise<{ x: number; y: number }> => {
