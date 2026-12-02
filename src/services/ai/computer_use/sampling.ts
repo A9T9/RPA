@@ -69,12 +69,7 @@ class Sampling {
 
   loopCompletedCount = 0
   constructor(private params: SamplingParams) {
-    this.computer = new ComputerUse({
-      captureScreenShotFunction: params.captureScreenShotFunction,
-      handleMouseAction: params.handleMouseAction,
-      handleKeyboardAction: params.handleKeyboardAction,
-      logMessage: params.logMessage
-    })
+    this.computer = new ComputerUse(params)
 
     if (params.anthropicAPIKey) {
       this.anthropic = new Anthropic({
