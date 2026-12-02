@@ -19,6 +19,14 @@ import { desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
 import { ComputerUseParams } from './computer_use'
 
+// Name each mouse command in the result message the model reads back
+const MOUSE_ACTION_LABELS: Readonly<Record<string, string>> = {
+  mouse_move: 'Moved',
+  left_click: 'Clicked left',
+  right_click: 'Clicked right',
+  double_click: 'Double-clicked'
+}
+
 interface ComputerUseServiceParams {
   runCsFreeCommands: any
   value: any
@@ -322,7 +330,12 @@ export class ComputerUseService {
       })
       .then((result: any) => {
         if (result.success) {
-          const actionText = action.command === 'mouse_move' ? 'Moved' : action.command === 'left_click' ? 'Clicked left' : 'Clicked right'
+          const actionText: string | undefined = MOUSE_ACTION_LABELS[action.command]
+          if (actionText === undefined) {
+            throw new Error(
+              `aiComputerUse mouse command '${action.command}' has no result label; expected one of ${Object.keys(MOUSE_ACTION_LABELS).join(', ')}`
+            )
+          }
           this._logMessage(JSON.stringify(originalCoords), 'set-coordinate')
           return {
             success: true,
