@@ -3,7 +3,7 @@ import csIpc from '@/common/ipc/ipc_cs'
 import { toJSONString } from '@/common/convert_utils'
 import { isFirefox } from '@/common/dom_utils'
 import { currentDesktopOsName } from '@/common/ts_utils'
-import { ocrEngineNameForNumber, osLocalOcrEngineName } from '@/services/ocr'
+import { isOcrSpaceEngine, ocrEngineNameForNumber, osLocalOcrEngineName } from '@/services/ocr'
 import { STARTER_SCRIPT } from '@/config/preinstall_js_scripts'
 import { delayMs } from '@/common/utils'
 import { getXModule2API } from '@/services/xmodules2/native'
@@ -89,7 +89,7 @@ const getSystemPrompt = (xmoduleStatus: string, localOcrAvailable: boolean): str
   // the agent learns which reader to write, so it must speak in names only:
   // a number leaking in here becomes a macro that fails on its first OCR step.
   const engineName = ocrEngineNameForNumber(ocrEngine) ?? 'builtin'
-  const ocrNote = [1, 2, 3].includes(ocrEngine)
+  const ocrNote = isOcrSpaceEngine(ocrEngine)
     ? `default reader is the OCR.Space cloud ('${engineName}')${ocrEngine === 1 ? " — 'ocrspace_engine1' reads worst of the cloud engines: write {engine: 'ocrspace_engine2'} (clicking) or {engine: 'ocrspace_engine3'} (pure reads) into OCR steps instead; both auto-detect the text language" : ''}`
     : ocrEngine === 90
       ? `default reader is the AI provider ('aiprovider' — billable, approximate word coordinates); the local OS reader ({engine: '${osLocalOcrEngineName()}'}) is ${localOcrAvailable ? 'AVAILABLE — prefer it for finders/clicking (free, instant, exact boxes)' : 'not installed'}; ${cloudHint}`
