@@ -8,12 +8,20 @@ export interface ComputerUseActionResult {
 }
 
 // Declare the screenshot, action, and log callbacks ComputerUse runs; both
-// sampling engines extend it and forward these fields unchanged
+// sampling engines extend it through ComputerUseSamplingParams and forward
+// these fields unchanged
 export interface ComputerUseParams {
  captureScreenShotFunction: () => Promise<ArrayBuffer>
  handleMouseAction: (action: any, capture: ProcessedImageResult | null) => Promise<ComputerUseActionResult>
  handleKeyboardAction: (action: any) => Promise<ComputerUseActionResult>
  logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
+}
+
+// Declare the model and loop-stop callback both sampling engines read beside
+// the ComputerUse callbacks
+export interface ComputerUseSamplingParams extends ComputerUseParams {
+ model: string
+ getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
 }
 
 class ComputerUse {

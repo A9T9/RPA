@@ -1,17 +1,15 @@
 import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
-import ComputerUse, { ComputerUseParams } from './computer_use'
+import ComputerUse, { ComputerUseSamplingParams } from './computer_use'
 import { ANTHROPIC } from '@/common/constant'
 import { AnthropicToolOutcome, buildAnthropicToolResultContent } from '@/services/ai/anthropic'
 
 // Name the computer-use tool in requests and in failed-call captions alike.
 const COMPUTER_TOOL_NAME = 'computer'
 
-export interface SamplingParams extends ComputerUseParams {
+export interface SamplingParams extends ComputerUseSamplingParams {
   anthropicAPIKey: string
   anthropicBaseURL: string
-  model: string
-  getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
 }
 
 export class SamplingError extends Error {

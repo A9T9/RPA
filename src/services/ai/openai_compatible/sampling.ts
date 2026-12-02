@@ -1,7 +1,7 @@
 import { getAIProviderConfig } from '../computer_use/service'
 import { reportUsage } from '@/services/usage'
 import { captureExecutionCloudCall } from '@/common/execution_locality'
-import ComputerUse, { ComputerUseParams } from '../computer_use/computer_use'
+import ComputerUse, { ComputerUseSamplingParams } from '../computer_use/computer_use'
 import { SamplingError } from '../computer_use/sampling'
 import { OPENAI_COMPAT } from '@/common/constant'
 import Ext from '@/common/web_extension'
@@ -22,12 +22,10 @@ export interface ISamplingEngine {
   setAPIKey: (apiKey: string) => void
 }
 
-export interface OpenAICompatSamplingParams extends ComputerUseParams {
+export interface OpenAICompatSamplingParams extends ComputerUseSamplingParams {
   provider: string
   baseURL: string
   apiKey: string
-  model: string
-  getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
   // Which call this is, sent as X-UIV-Task and named as the JS API names it
   // (ai.computerUse, aichat), so a proxy can route by task instead of paying
   // for the strongest model every time. Optional: an unlabelled caller still
