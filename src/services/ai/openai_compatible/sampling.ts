@@ -232,7 +232,6 @@ class OpenAICompatSampling implements ISamplingEngine {
     if (typeof args.text === 'string') {
       // convertToUIVisionFormat expects `text` for both "type" and "key"
       action.text = args.text
-      if (args.action === 'key') action.key = args.text
     }
     return action
   }
