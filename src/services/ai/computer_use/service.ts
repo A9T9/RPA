@@ -6,7 +6,7 @@ import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import Sampling, { ClaudeSamplingMessage, SamplingError, SamplingParams } from './sampling'
 import OpenAICompatSampling, { ISamplingEngine } from '../openai_compatible/sampling'
-import { ProcessedImageResult, unscaleCoord } from '../vision_image_scale'
+import { Coord, ProcessedImageResult, unscaleCoord } from '../vision_image_scale'
 import {
   getInstallIdSync,
   getProKey,
@@ -15,6 +15,8 @@ import {
   mapUIVisionFreeTierError
 } from '../uivision_free_tier'
 import { isCdpInputAvailable } from '@/services/cdp_input'
+import { getDesktopCaptureHint } from '@/services/desktop_dip'
+import { desktopCaptureDisplayOrigin } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
 
 interface ComputerUseServiceParams {
@@ -246,6 +248,25 @@ export class ComputerUseService {
     return capture.scaleFactor * clickScale
   }
 
+  /**
+   * Returns the origin a converted capture point is offset by to reach the
+   * click command's coordinate space.
+   * @returns 0,0 in browser scope; on the desktop, the global DIP origin of
+   *   the display the capture shows
+   */
+  captureToClickOrigin = async (): Promise<Coord> => {
+    let origin: Coord
+    if (!this.params.isDesktop) {
+      // browser scope clicks relative to the viewport the capture shows
+      origin = { x: 0, y: 0 }
+    } else {
+      // look up the display through the same hint the capture used, since a
+      // display left of or above the primary sits at negative global points
+      origin = await desktopCaptureDisplayOrigin(await getDesktopCaptureHint())
+    }
+    return origin
+  }
+
   handleMouseAction = async (action: any, capture: ProcessedImageResult | null) => {
     if (capture === null) {
       throw new Error('aiComputerUse mouse action arrived before any screenshot: no capture scale exists to map its point to the screen; take a screenshot first')
@@ -254,7 +275,9 @@ export class ComputerUseService {
     const isDesktop = this.params.isDesktop
     console.log('#220 isDesktop:>> ', isDesktop)
 
-    const originalCoords = unscaleCoord(action, this.captureToClickFactor(capture))
+    const clickOrigin = await this.captureToClickOrigin()
+    const unscaledCoords = unscaleCoord(action, this.captureToClickFactor(capture))
+    const originalCoords = { x: unscaledCoords.x + clickOrigin.x, y: unscaledCoords.y + clickOrigin.y }
 
     console.log('originalCoords:>> ', originalCoords)
 
