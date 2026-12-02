@@ -301,7 +301,7 @@ class AnthropicService {
       console.log('scaleFactor', scaled.scaleFactor)
 
       // Scale coordinates back to original size
-      const originalComputerUseCoords = computerUseCoords.map((coord) => unscaleCoord(coord, scaled.scaleFactor * window.devicePixelRatio))
+      const originalComputerUseCoords = computerUseCoords.map((coord) => unscaleCoord(coord, scaled.scaleFactor))
 
       // Log coordinates
       console.log('Computer Use API coordinates:')
