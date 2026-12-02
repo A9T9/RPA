@@ -51,15 +51,6 @@ export interface ToolUse {
   coordinates?: Coordinate | any
 }
 
-// tool use error extends error
-class ToolUseError extends Error {
-  tool_use_id: string
-  constructor({ message, tool_use_id }: { message: string; tool_use_id: string }) {
-    super(message)
-    this.tool_use_id = tool_use_id
-  }
-}
-
 class Sampling {
   systemPrompt: string = ''
   computer: any
@@ -100,9 +91,8 @@ class Sampling {
         }
 
         const toolUseId = action.tool_use_id
-        // Ensure any click action has coordinates
+        // Report a click action lacking coordinates as a failed tool result
         if (isTupleMember(CLICK_COMMANDS, action.action) && !action.coordinates) {
-          // throw new ToolUseError({ tool_use_id: toolUseId, message: `${action.action} action requires coordinates` })
           outcomes.push({
             toolUseId,
             toolName: COMPUTER_TOOL_NAME,
