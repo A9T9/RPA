@@ -23,6 +23,16 @@ const COORD_PAIR_PATTERNS = [
 export type Coord = { x: number; y: number }
 
 /**
+ * A vision model's answer: the points its reply names in original-image
+ * pixels, whether they name one point rather than a box, and the reply text.
+ */
+export type VisionResult = {
+  coords: Coord[]
+  isSinglePoint?: boolean
+  aiResponse: string
+}
+
+/**
  * Bytes and sizes of an image after scaling it to a size ceiling.
  */
 export type ProcessedImageResult = {
@@ -124,6 +134,16 @@ export function parseCoordPairs (text: string): Coord[] {
     .split('|||')
     .map((part) => parseCoordPair(part))
     .filter((coord): coord is Coord => coord !== undefined)
+}
+
+/**
+ * Build the answer for a reply that names no coordinates: one point at the
+ * origin, not marked as a single point, carrying the reply text.
+ * @param aiResponse the model's reply text
+ * @returns the placeholder answer the coordinate finders return
+ */
+export function noCoordsResult (aiResponse: string): VisionResult {
+  return { coords: [{ x: 0, y: 0 }], isSinglePoint: false, aiResponse }
 }
 
 /**
