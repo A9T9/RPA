@@ -25,6 +25,7 @@ import { searchImageInExtensionRouted as searchImageInExtension } from '@/servic
 import ComputerUse from '../computer_use/computer_use'
 import { Coord, scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 import { desktopCaptureDisplayOrigin } from '@/modules/helper'
+import { isLinux } from '@/common/ts_utils'
 import { getDesktopCaptureHint } from '@/services/desktop_dip'
 import { ComputerUseMessageType } from '../computer_use/model'
 
@@ -2669,11 +2670,9 @@ export class MacroAgentTools {
       // "× 1.25" line), so the click lands right while a marker drawn from
       // the raw numbers sits at 1/1.25 (Windows 125%) or 1/2 (Mac Retina) of
       // the true position: arrows floated above-left of every icon they had
-      // in fact hit. Derive the scale from the capture itself — physical
-      // width over the display's logical width — rather than from the
-      // panel's devicePixelRatio, which describes whichever monitor the
-      // panel happens to sit on, not the one that was captured.
-      const screenScale = window.screen && window.screen.width ? W / window.screen.width : window.devicePixelRatio || 1
+      // in fact hit. Derive the scale as click_at converts its points
+      // (captureScale), so a marker lands where its click did.
+      const screenScale = this.captureScale(true, W)
       // Browser-tier points are viewport CSS px; the tab capture scales by the
       // page's devicePixelRatio — the TAB's, measured in it (page zoom counts),
       // the panel's only when the tab could not be asked.
@@ -3561,9 +3560,12 @@ export class MacroAgentTools {
   // clicked 500px off: the icon sat at 1219,76 in the image and 1730,113 on the
   // screen, the macro ran clean, and it opened the wrong thing.
   // physical capture px -> uiv logical px: the captured display's scale for a
-  // desktop shot (physical width over the display's logical width, as the
-  // trail picture derives it), the page's devicePixelRatio for a tab shot
+  // desktop shot (devicePixelRatio on Linux, else physical width over the
+  // display's logical width), the page's devicePixelRatio for a tab shot
   private captureScale (desktop: boolean, physicalWidth: number): number {
+    // a Linux desktop capture holds physical px; ai.find and the Linux beacon
+    // click in script_runner.js divide it by devicePixelRatio alone
+    if (desktop && isLinux()) return window.devicePixelRatio || 1
     if (desktop) return window.screen && window.screen.width ? physicalWidth / window.screen.width : (window.devicePixelRatio || 1)
     // the tab's ratio as measured at capture time (page zoom included); the
     // panel's is only a fallback for a tab that could not be asked

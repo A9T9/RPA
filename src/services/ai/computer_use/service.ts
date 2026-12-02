@@ -237,13 +237,14 @@ export class ComputerUseService {
     if (!this.params.isDesktop) {
       // browser scope clicks in CSS px; the capture file holds device px
       clickScale = window.devicePixelRatio
+    } else if (isLinux()) {
+      // a Linux desktop capture holds physical px; divide by devicePixelRatio
+      // alone, as ai.find and the Linux beacon click in script_runner.js do
+      clickScale = window.devicePixelRatio
     } else {
-      // desktop clicks in DIP screen points, so divide by the capture's px per
-      // point measured off its width, as ai.find does; ai.find also divides a
-      // Linux answer by devicePixelRatio, its live-measured correction for the
-      // desktop click path multiplying by it
-      const captureScale = window.screen.width > 0 ? capture.originalWidth / window.screen.width : 1
-      clickScale = isLinux() ? window.devicePixelRatio * captureScale : captureScale
+      // other desktops click in DIP screen points: divide by the capture's px
+      // per point measured off its width, as ai.find does
+      clickScale = window.screen.width > 0 ? capture.originalWidth / window.screen.width : 1
     }
     return capture.scaleFactor * clickScale
   }

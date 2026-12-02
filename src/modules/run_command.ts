@@ -2731,9 +2731,10 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                     // raw answer overshoots by exactly dpr: measured live as
                     // a uniform 1.25x error on every point by
                     // Desktop_Ai.Find_ClickAccuracyRange. Pre-divide by dpr
-                    // so the multiply lands back on physical. Windows/Mac
-                    // captures are already DPI-virtualized (captureScale
-                    // above logs 1.00) and need the multiply untouched.
+                    // so the multiply lands back on physical, as the Linux
+                    // beacon click in script_runner.js divides its physical
+                    // find_rectangle match. Windows/Mac desktop answers
+                    // divide by the measured captureScale below instead.
                     const isLinuxDesktopAnswer = isDesktop && /linux/i.test(window.navigator.userAgent)
                     const aiDivisor = isLinuxDesktopAnswer ? (window.devicePixelRatio || 1) : 1
                     const ai1 = (coords[0].x || 0) / aiDivisor
@@ -2836,7 +2837,10 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                     // shared with findImage/ocr.findText, and scaling it halved
                     // their already-correct points (0/3 hit in both parts).
                     //
-                    // One MEASURED division on every platform. Windows used to
+                    // One MEASURED division on Windows and macOS; a Linux
+                    // answer is already in click points (divided by dpr
+                    // above), and dividing it again by its captureScale
+                    // would land it at 1/dpr of the target. Windows used to
                     // multiply by devicePixelRatio instead, on the assumption
                     // that its desktop capture is in logical pixels and
                     // captureScale stays 1. That holds only at 100%: at 125%
@@ -2859,17 +2863,18 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                     const desktopOrigin = isDesktop
                       ? await desktopCaptureDisplayOrigin(await getDesktopCaptureHint())
                       : { x: 0, y: 0 }
-                    let ai1ForDesktop = ai1 / captureScale + desktopOrigin.x
-                    let ai2ForDesktop = ai2 / captureScale + desktopOrigin.y
+                    const desktopScale = isLinuxDesktopAnswer ? 1 : captureScale
+                    let ai1ForDesktop = ai1 / desktopScale + desktopOrigin.x
+                    let ai2ForDesktop = ai2 / desktopScale + desktopOrigin.y
 
-                    // no longer Mac-only: the division is what every platform
-                    // does now, so the line that explains it has to show up
-                    // wherever the capture is scaled
-                    if (isDesktop && captureScale !== 1) {
+                    // no longer Mac-only: the division is what Windows and
+                    // macOS do now, so the line that explains it has to show
+                    // up wherever the capture is scaled
+                    if (isDesktop && desktopScale !== 1) {
                       store.dispatch(act.addLog(
                         'info',
                         `ai.find → screen (${Math.round(ai1ForDesktop)}, ${Math.round(ai2ForDesktop)}) pt ` +
-                        `= capture (${Math.round(ai1)}, ${Math.round(ai2)}) px ÷ ${captureScale.toFixed(2)}`
+                        `= capture (${Math.round(ai1)}, ${Math.round(ai2)}) px ÷ ${desktopScale.toFixed(2)}`
                       ))
                     }
 
