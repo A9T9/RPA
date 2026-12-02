@@ -61,7 +61,7 @@ import {
   isFocusOnCommandTable,
   isScriptViewActive
 } from '../../recomputed'
-import { isMac } from '../../common/ts_utils';
+import { primaryModifier } from '../../common/ts_utils';
 import { availableCommands, selectableCommands, selectableCommandsForDesktop, commandText, indentCreatedByCommand, doesCommandSupportTargetOptions, canCommandSelect, canCommandFind } from '../../common/command'
 import { FocusArea } from '../../reducers/state'
 import config from '../../config'
@@ -385,7 +385,7 @@ class DashboardEditor extends React.Component {
     }
 
     const code = keycode(e.keyCode)
-    const isValidCtrlKeyPressed = isMac() ? e.metaKey : e.ctrlKey
+    const isValidCtrlKeyPressed = e[primaryModifier().eventFlag]
     const noModifierKeyPressed  = !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
     if (isValidCtrlKeyPressed) {
@@ -1006,7 +1006,7 @@ class DashboardEditor extends React.Component {
       }
     }
 
-    const ctrlKey = isMac() ? '⌘' : 'CTRL-'
+    const ctrlKey = primaryModifier().label
 
     return (
       <div style={style} id="context_menu">

@@ -12,6 +12,19 @@ const DESKTOP_OS_KEYS: Record<DesktopOs, DesktopOsKey> = { windows: 'win', mac: 
 // Display names of the desktop OS families in user-facing messages and model prompts
 const DESKTOP_OS_NAMES: Record<DesktopOs, string> = { windows: 'Windows', mac: 'macOS', linux: 'Linux' }
 
+// Primary shortcut modifier of a platform family, as a key event flag, a CDP key name, and a shortcut-hint label
+export interface PrimaryModifier {
+  eventFlag: keyof Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>
+  key: 'Meta' | 'Control'
+  label: string
+}
+
+// Command on macOS, Control on every other platform
+const PRIMARY_MODIFIERS: { mac: PrimaryModifier, other: PrimaryModifier } = {
+  mac: { eventFlag: 'metaKey', key: 'Meta', label: '⌘' },
+  other: { eventFlag: 'ctrlKey', key: 'Control', label: 'CTRL-' }
+}
+
 export type AnyFunc = (...argss: any[]) => any
 export type SingletonFactory<FuncT extends AnyFunc> = (...args: Parameters<FuncT> | []) => ReturnType<FuncT>
 
@@ -1185,6 +1198,14 @@ export function isWindows (): boolean {
 export function isLinux (): boolean {
   const userAgent = navigator.userAgent
   return /linux/i.test(userAgent) && !/android/i.test(userAgent)
+}
+
+/**
+ * Pick the platform's primary shortcut modifier.
+ * @returns the Command row on macOS; the Control row on every other platform
+ */
+export function primaryModifier (): PrimaryModifier {
+  return isMac() ? PRIMARY_MODIFIERS.mac : PRIMARY_MODIFIERS.other
 }
 
 /**
