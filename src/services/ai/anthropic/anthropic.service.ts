@@ -2,7 +2,7 @@ import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
 import { MessageParam } from '@anthropic-ai/sdk/resources'
 import { ANTHROPIC_SCREEN_BOUNDS } from './anthropic_image_geometry'
-import { parseCoordPairs, scaleForVision, VISION_PIXEL_BUDGET } from '../vision_image_scale'
+import { parseCoordPairs, scaleForVision, unscaleCoord, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 
 import { ANTHROPIC } from '@/common/constant'
 
@@ -230,10 +230,7 @@ class AnthropicService {
       }
 
       // Scale coordinates back to original image size
-      const originalCoords = scaledCoords.map((coord) => ({
-        x: Math.round(coord.x / mainImageData.scaleFactor),
-        y: Math.round(coord.y / mainImageData.scaleFactor)
-      }))
+      const originalCoords = scaledCoords.map((coord) => unscaleCoord(coord, mainImageData.scaleFactor))
 
       // Log coordinates based on mode
       console.log('Found coordinates:')
@@ -310,10 +307,7 @@ class AnthropicService {
       console.log('scaleFactor', scaled.scaleFactor)
 
       // Scale coordinates back to original size
-      const originalComputerUseCoords = computerUseCoords.map((coord) => ({
-        x: Math.round(coord.x / scaled.scaleFactor / window.devicePixelRatio),
-        y: Math.round(coord.y / scaled.scaleFactor / window.devicePixelRatio)
-      }))
+      const originalComputerUseCoords = computerUseCoords.map((coord) => unscaleCoord(coord, scaled.scaleFactor * window.devicePixelRatio))
 
       // Log coordinates
       console.log('Computer Use API coordinates:')

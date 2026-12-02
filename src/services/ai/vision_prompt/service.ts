@@ -7,7 +7,7 @@ import { chatCompletionsUrl } from '@/common/uiv_link'
 import { uivInstallHeader } from '@/services/ai/uivision_free_tier'
 import { CoordSpace, coordSpaceForModel } from '@/services/ai/openai_compatible/sampling'
 import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from '@/services/ai/openai_compatible/reasoning'
-import { Coord, parseCoordPairs, scaleForVision, VISION_PIXEL_BUDGET } from '@/services/ai/vision_image_scale'
+import { Coord, denormalizeCoord, parseCoordPairs, scaleForVision, unscaleCoord, VISION_PIXEL_BUDGET } from '@/services/ai/vision_image_scale'
 
 // OpenAI-compatible vision calls for aiPrompt and aiScreenXY.
 //
@@ -168,9 +168,9 @@ export async function visionPrompt (
   const main = answer.imageScales[0]
   const coords = main
     ? (answer.coordSpace === 'normalized-1000'
-        ? rawCoords.map(c => ({ x: (c.x / 1000) * main.width, y: (c.y / 1000) * main.height }))
+        ? rawCoords.map(c => denormalizeCoord(c, main.width, main.height))
         : rawCoords
-      ).map(c => ({ x: Math.round(c.x / main.scaleFactor), y: Math.round(c.y / main.scaleFactor) }))
+      ).map(c => unscaleCoord(c, main.scaleFactor))
     : rawCoords
 
   return { coords, isSinglePoint: true, aiResponse: answer.text }
@@ -215,13 +215,10 @@ export async function visionLocate (
   // 0/14 target hits read as pixels, 12/13 rescaled) — then (2) the sent
   // image's scale factor back out, so the caller gets ORIGINAL-image pixels.
   const scaledCoords = answer.coordSpace === 'normalized-1000'
-    ? rawCoords.map(c => ({ x: (c.x / 1000) * scaled.scaledWidth, y: (c.y / 1000) * scaled.scaledHeight }))
+    ? rawCoords.map(c => denormalizeCoord(c, scaled.scaledWidth, scaled.scaledHeight))
     : rawCoords
 
-  const coords = scaledCoords.map(c => ({
-    x: Math.round(c.x / scaled.scaleFactor),
-    y: Math.round(c.y / scaled.scaleFactor)
-  }))
+  const coords = scaledCoords.map(c => unscaleCoord(c, scaled.scaleFactor))
 
   return { coords, isSinglePoint: true, aiResponse: answer.text }
 }

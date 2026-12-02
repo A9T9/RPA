@@ -13,7 +13,7 @@
 
 import { getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { askOpenAICompatible } from '@/services/ai/vision_prompt/service'
-import { scaleForVision, VISION_PIXEL_BUDGET } from '@/services/ai/vision_image_scale'
+import { denormalizeCoord, scaleForVision, unscaleCoord, VISION_PIXEL_BUDGET } from '@/services/ai/vision_image_scale'
 import AnthropicService from '@/services/ai/anthropic/anthropic.service'
 import { dataURItoBlob } from '@/common/utils'
 
@@ -112,16 +112,16 @@ export async function runAiProviderOcr (imageDataUrl: string): Promise<any> {
   }
 
   const toImagePx = (w: { text: string, x: number, y: number, w: number, h: number }) => {
-    const nx = normalized ? (w.x / 1000) * scaled.scaledWidth : w.x
-    const ny = normalized ? (w.y / 1000) * scaled.scaledHeight : w.y
-    const nw = normalized ? (w.w / 1000) * scaled.scaledWidth : w.w
-    const nh = normalized ? (w.h / 1000) * scaled.scaledHeight : w.h
+    const corner = { x: w.x, y: w.y }
+    const size = { x: w.w, y: w.h }
+    const origin = unscaleCoord(normalized ? denormalizeCoord(corner, scaled.scaledWidth, scaled.scaledHeight) : corner, scaled.scaleFactor)
+    const extent = unscaleCoord(normalized ? denormalizeCoord(size, scaled.scaledWidth, scaled.scaledHeight) : size, scaled.scaleFactor)
     return {
       WordText: w.text,
-      Left: Math.round(nx / scaled.scaleFactor),
-      Top: Math.round(ny / scaled.scaleFactor),
-      Width: Math.max(1, Math.round(nw / scaled.scaleFactor)),
-      Height: Math.max(1, Math.round(nh / scaled.scaleFactor))
+      Left: origin.x,
+      Top: origin.y,
+      Width: Math.max(1, extent.x),
+      Height: Math.max(1, extent.y)
     }
   }
 

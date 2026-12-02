@@ -1,9 +1,13 @@
 // Scales screenshots down to the size ceiling a vision provider is sent at,
 // most often the pixel budget: a full-resolution screenshot is mostly wasted
 // tokens, and every provider bills for them. Reads the coordinate pairs a vision model names in that
-// scaled image's space out of its reply.
+// scaled image's space out of its reply, and maps them back to original-image pixels.
 
 export const MAX_PIXELS = 1191888
+
+// Extent of the normalized coordinate space some models answer in: 0,0 is the
+// top-left of the image and this value on both axes its bottom-right.
+const NORMALIZED_COORD_RANGE = 1000
 
 // Coordinate pair formats in a reply, most explicit first: "x=412 y=660",
 // "(412, 660)", then a bare "412,660" whose numbers stand clear of words.
@@ -120,4 +124,27 @@ export function parseCoordPairs (text: string): Coord[] {
     .split('|||')
     .map((part) => parseCoordPair(part))
     .filter((coord): coord is Coord => coord !== undefined)
+}
+
+/**
+ * Convert a point a model named on the normalized 0-1000 scale into pixels of
+ * the image it was sent.
+ * @param coord the point on the normalized scale
+ * @param width width in pixels of the sent image
+ * @param height height in pixels of the sent image
+ * @returns the point in sent-image pixels, unrounded
+ */
+export function denormalizeCoord (coord: Coord, width: number, height: number): Coord {
+  return { x: (coord.x / NORMALIZED_COORD_RANGE) * width, y: (coord.y / NORMALIZED_COORD_RANGE) * height }
+}
+
+/**
+ * Divide the factor an image was scaled by back out of a point named in the
+ * scaled image, giving whole pixels of the original image.
+ * @param coord the point in scaled-image pixels
+ * @param scaleFactor the factor the sent image was scaled by
+ * @returns the point in original-image pixels, rounded to the nearest pixel
+ */
+export function unscaleCoord (coord: Coord, scaleFactor: number): Coord {
+  return { x: Math.round(coord.x / scaleFactor), y: Math.round(coord.y / scaleFactor) }
 }
