@@ -795,9 +795,12 @@ uiv.requireAppVersion = function (minimum) {
   return actual;
 };
 
+// Return the focused app's default paste shortcut: Meta+V on macOS, else Control+V.
+uiv.__pasteChord = function () { return uiv.getVar('!OS') === 'mac' ? 'Meta+V' : 'Control+V'; };
+
 uiv.desktop.keyboard.insertText = function (text, opts) {
   opts = opts || {};
-  var chord = opts.chord || (uiv.getVar('!OS') === 'mac' ? 'Meta+V' : 'Control+V');
+  var chord = opts.chord || uiv.__pasteChord();
   var settle = opts.settle === undefined ? 1000 : Number(opts.settle);
   uiv.clipboard.write(text === undefined || text === null ? '' : String(text));
   if (settle > 0) uiv.sleep(settle);
