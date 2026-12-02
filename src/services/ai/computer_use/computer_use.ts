@@ -34,6 +34,13 @@ export const MOUSE_COMMANDS = [...CLICK_COMMANDS, 'mouse_move'] as const
 
 export type MouseCommand = (typeof MOUSE_COMMANDS)[number]
 
+// List the model actions the OpenAI-compatible computer tool schema offers, in its order
+export const COMPUTER_ACTIONS = ['screenshot', ...MOUSE_COMMANDS, 'type', 'key'] as const
+
+// List the model actions ComputerUse converts: the schema's actions and the key_press
+// spelling of a key action
+const CONVERTED_ACTIONS = [...COMPUTER_ACTIONS, 'key_press'] as const
+
 class ComputerUse {
   screenshotCount: number
   lastCoords: any
@@ -107,8 +114,12 @@ class ComputerUse {
 
   convertToUIVisionFormat(action: any) {
     try {
+      // Read the action name only when ComputerUse converts it, so the compiler checks
+      // each name a branch compares against CONVERTED_ACTIONS
+      const name = isTupleMember(CONVERTED_ACTIONS, action.action) ? action.action : undefined
+
       // Handle key/text input conversion
-      if ((action.action === 'key' && action.text) || (action.action === 'key_press' && action.key)) {
+      if ((name === 'key' && action.text) || (name === 'key_press' && action.key)) {
         const keyValue = action.text || action.key
         return {
           success: true,
@@ -121,7 +132,7 @@ class ComputerUse {
       }
 
       // Handle text typing
-      if (action.action === 'type' && action.text) {
+      if (name === 'type' && action.text) {
         return {
           success: true,
           action: {
@@ -174,7 +185,7 @@ class ComputerUse {
       }
 
       // Handle screenshot
-      if (action.action === 'screenshot') {
+      if (name === 'screenshot') {
         return {
           success: true,
           action: {
