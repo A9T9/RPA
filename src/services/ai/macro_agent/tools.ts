@@ -23,7 +23,8 @@ import { isXModuleOcrAvailable } from '@/modules/ocr'
 // engine since 10.0.151; green/pink requests hard-fail with E347).
 import { searchImageInExtensionRouted as searchImageInExtension } from '@/services/vision2/router'
 import ComputerUse from '../computer_use/computer_use'
-import { Coord, scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
+import { Point } from '@/common/types'
+import { scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 import { desktopCaptureClickOrigin, desktopCaptureClickScale, desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from '../computer_use/model'
 
@@ -2452,7 +2453,7 @@ export class MacroAgentTools {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { text: `Error: ${tool}: x and y must be numbers (pixels of the last screenshot).`, isError: true }
     const raw = this.toRawRect({ x, y, w: 1, h: 1 })
     const desktop = !!this.lastShot.desktop
-    let clickPoint: Coord
+    let clickPoint: Point
     if (desktop) {
       // the desktop converter adds the captured display's origin; round once
       // the origin is in
@@ -3580,8 +3581,8 @@ export class MacroAgentTools {
    * @returns the display's global DIP origin, looked up through the capture
    *   hint the screenshot used, for a desktop capture; 0,0 for a tab capture
    */
-  private captureOrigin = async (desktop: boolean): Promise<Coord> => {
-    let origin: Coord
+  private captureOrigin = async (desktop: boolean): Promise<Point> => {
+    let origin: Point
     if (desktop) {
       origin = await desktopCaptureClickOrigin()
     } else {

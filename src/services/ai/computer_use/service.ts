@@ -6,7 +6,8 @@ import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import Sampling, { ClaudeSamplingMessage, SamplingError } from './sampling'
 import OpenAICompatSampling, { ISamplingEngine } from '../openai_compatible/sampling'
-import { Coord, ProcessedImageResult, unscaleCoord } from '../vision_image_scale'
+import { Point } from '@/common/types'
+import { ProcessedImageResult, unscaleCoord } from '../vision_image_scale'
 import {
   getInstallIdSync,
   getProKey,
@@ -246,8 +247,8 @@ export class ComputerUseService {
    * @param point a point in the image sent to the model
    * @returns the click point, rounded to whole units
    */
-  captureToClickPoint = async (capture: ProcessedImageResult, point: Coord): Promise<Coord> => {
-    let clickPoint: Coord
+  captureToClickPoint = async (capture: ProcessedImageResult, point: Point): Promise<Point> => {
+    let clickPoint: Point
     if (!this.params.isDesktop) {
       // browser scope clicks in CSS px; the capture file holds device px
       clickPoint = unscaleCoord(point, capture.scaleFactor * window.devicePixelRatio)

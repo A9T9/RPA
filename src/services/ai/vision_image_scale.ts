@@ -3,6 +3,8 @@
 // tokens, and every provider bills for them. Reads the coordinate pairs a vision model names in that
 // scaled image's space out of its reply, and maps them back to original-image pixels.
 
+import { Point } from '@/common/types'
+
 const MAX_PIXELS = 1191888
 
 // Extent of the normalized coordinate space some models answer in: 0,0 is the
@@ -18,16 +20,11 @@ const COORD_PAIR_PATTERNS = [
 ]
 
 /**
- * A point in image pixels.
- */
-export type Coord = { x: number; y: number }
-
-/**
  * A vision model's answer: the points its reply names in original-image
  * pixels, whether they name one point rather than a box, and the reply text.
  */
 export type VisionResult = {
-  coords: Coord[]
+  coords: Point[]
   isSinglePoint?: boolean
   aiResponse: string
 }
@@ -114,7 +111,7 @@ export async function scaleForVision (limit: VisionImageLimit, imageBuffer: Arra
  * @param part one `|||`-separated part of a model reply
  * @returns the pair, or undefined when the part names none
  */
-function parseCoordPair (part: string): Coord | undefined {
+function parseCoordPair (part: string): Point | undefined {
   const match = COORD_PAIR_PATTERNS
     .map((pattern) => pattern.exec(part))
     .find((candidate): candidate is RegExpExecArray => candidate !== null)
@@ -129,11 +126,11 @@ function parseCoordPair (part: string): Coord | undefined {
  * @param text the model's reply
  * @returns one pair per reply part that names one, in reply order
  */
-export function parseCoordPairs (text: string): Coord[] {
+export function parseCoordPairs (text: string): Point[] {
   return text
     .split('|||')
     .map((part) => parseCoordPair(part))
-    .filter((coord): coord is Coord => coord !== undefined)
+    .filter((coord): coord is Point => coord !== undefined)
 }
 
 /**
@@ -154,7 +151,7 @@ export function noCoordsResult (aiResponse: string): VisionResult {
  * @param height height in pixels of the sent image
  * @returns the point in sent-image pixels, unrounded
  */
-export function denormalizeCoord (coord: Coord, width: number, height: number): Coord {
+export function denormalizeCoord (coord: Point, width: number, height: number): Point {
   return { x: (coord.x / NORMALIZED_COORD_RANGE) * width, y: (coord.y / NORMALIZED_COORD_RANGE) * height }
 }
 
@@ -165,7 +162,7 @@ export function denormalizeCoord (coord: Coord, width: number, height: number): 
  * @param scaleFactor the factor the sent image was scaled by
  * @returns the point in original-image pixels, rounded to the nearest pixel
  */
-export function unscaleCoord (coord: Coord, scaleFactor: number): Coord {
+export function unscaleCoord (coord: Point, scaleFactor: number): Point {
   return { x: unscaleLength(coord.x, scaleFactor), y: unscaleLength(coord.y, scaleFactor) }
 }
 
