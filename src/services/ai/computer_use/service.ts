@@ -17,7 +17,7 @@ import {
 import { isCdpInputAvailable } from '@/services/cdp_input'
 import { desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
-import { ComputerUseParams } from './computer_use'
+import { ComputerUseParams, isMouseCommand, MouseCommand } from './computer_use'
 
 // Describe one mouse command: its result label, the input command it runs, and that command's extra fields
 interface MouseCommandRow {
@@ -29,7 +29,7 @@ interface MouseCommandRow {
   commandFields: Readonly<{ value?: string }>
 }
 
-const MOUSE_COMMAND_ROWS: Readonly<Record<string, MouseCommandRow>> = {
+const MOUSE_COMMAND_ROWS: Readonly<Record<MouseCommand, MouseCommandRow>> = {
   mouse_move: { label: 'Moved', input: 'move', commandFields: {} },
   left_click: { label: 'Clicked left', input: 'click', commandFields: {} },
   right_click: { label: 'Clicked right', input: 'click', commandFields: { value: '#right' } },
@@ -270,12 +270,13 @@ export class ComputerUseService {
     if (capture === null) {
       throw new Error('aiComputerUse mouse action arrived before any screenshot: no capture scale exists to map its point to the screen; take a screenshot first')
     }
-    const row: MouseCommandRow | undefined = MOUSE_COMMAND_ROWS[action.command]
-    if (row === undefined) {
+    const command: unknown = action.command
+    if (!isMouseCommand(command)) {
       throw new Error(
-        `aiComputerUse mouse command '${action.command}' has no handler; expected one of ${Object.keys(MOUSE_COMMAND_ROWS).join(', ')}`
+        `aiComputerUse mouse command '${command}' has no handler; expected one of ${Object.keys(MOUSE_COMMAND_ROWS).join(', ')}`
       )
     }
+    const row = MOUSE_COMMAND_ROWS[command]
 
     const isDesktop = this.params.isDesktop
 

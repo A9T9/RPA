@@ -24,6 +24,16 @@ export interface ComputerUseSamplingParams extends ComputerUseParams {
  getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
 }
 
+// List the model actions ComputerUse forwards to handleMouseAction as mouse commands
+export const MOUSE_COMMANDS = ['mouse_move', 'left_click', 'right_click', 'double_click'] as const
+
+export type MouseCommand = (typeof MOUSE_COMMANDS)[number]
+
+// Report whether a model action name is one of the mouse commands
+export function isMouseCommand(value: unknown): value is MouseCommand {
+  return MOUSE_COMMANDS.some((command) => command === value)
+}
+
 class ComputerUse {
   screenshotCount: number
   lastCoords: any
@@ -123,7 +133,7 @@ class ComputerUse {
       }
 
       // Handle mouse actions 
-      if (['mouse_move', 'left_click', 'right_click', 'double_click'].includes(action.action)) {
+      if (isMouseCommand(action.action)) {
         let coords = action.coordinates || action.coordinate
 
         if (!coords) {
