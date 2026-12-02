@@ -20,12 +20,21 @@ import { desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
 import { ComputerUseParams } from './computer_use'
 
-// Name each mouse command in the result message the model reads back
-const MOUSE_ACTION_LABELS: Readonly<Record<string, string>> = {
-  mouse_move: 'Moved',
-  left_click: 'Clicked left',
-  right_click: 'Clicked right',
-  double_click: 'Double-clicked'
+// Describe one mouse command: its result label, the input command it runs, and that command's extra fields
+interface MouseCommandRow {
+  /** Label naming the command in the result message the model reads back */
+  label: string
+  /** Input command kind: the active scope's move command or its click command */
+  input: 'move' | 'click'
+  /** Extra fields the input command takes, eg the click button value */
+  commandFields: Readonly<{ value?: string }>
+}
+
+const MOUSE_COMMAND_ROWS: Readonly<Record<string, MouseCommandRow>> = {
+  mouse_move: { label: 'Moved', input: 'move', commandFields: {} },
+  left_click: { label: 'Clicked left', input: 'click', commandFields: {} },
+  right_click: { label: 'Clicked right', input: 'click', commandFields: { value: '#right' } },
+  double_click: { label: 'Double-clicked', input: 'click', commandFields: { value: '#doubleclick' } }
 }
 
 interface ComputerUseServiceParams {
@@ -262,6 +271,12 @@ export class ComputerUseService {
     if (capture === null) {
       throw new Error('aiComputerUse mouse action arrived before any screenshot: no capture scale exists to map its point to the screen; take a screenshot first')
     }
+    const row: MouseCommandRow | undefined = MOUSE_COMMAND_ROWS[action.command]
+    if (row === undefined) {
+      throw new Error(
+        `aiComputerUse mouse command '${action.command}' has no handler; expected one of ${Object.keys(MOUSE_COMMAND_ROWS).join(', ')}`
+      )
+    }
 
     const isDesktop = this.params.isDesktop
 
@@ -278,70 +293,29 @@ export class ComputerUseService {
     const clickCmd = useOsInput ? 'XClick' : 'BClick'
     const moveCmd = useOsInput ? 'XMove' : 'BMove'
 
-    const executeMouseCommand = (command: any) => {
-      const target = `${originalCoords.x},${originalCoords.y}`
-      switch (command) {
-        case 'mouse_move':
-          this._logMessage(`Action: ${moveCmd} target: ${target}`, 'status')
-          store.dispatch(act.addLog('info', `Running ${moveCmd} command target: ${target}`))
-          return this._runCsFreeCommand({
-            cmd: moveCmd,
-            target: `${originalCoords.x},${originalCoords.y}`
-          })
-        case 'left_click':
-          this._logMessage(`Action: ${clickCmd} target: ${target}`, 'status')
-          store.dispatch(act.addLog('info', `Running ${clickCmd} command target: ${target}`))
-          return this._runCsFreeCommand({
-            cmd: clickCmd,
-            target: `${originalCoords.x},${originalCoords.y}`
-          })
-        case 'right_click':
-          this._logMessage(`Action: ${clickCmd} (#right) target: ${target}`, 'status')
-          store.dispatch(act.addLog('info', `Running ${clickCmd} (#right) command target: ${target}`))
-          return this._runCsFreeCommand({
-            cmd: clickCmd,
-            target: `${originalCoords.x},${originalCoords.y}`,
-            value: '#right'
-          })
-        case 'double_click':
-          this._logMessage(`Action: ${clickCmd} (#doubleclick) target: ${target}`, 'status')
-          store.dispatch(act.addLog('info', `Running ${clickCmd} (#doubleclick) command target: ${target}`))
-          return this._runCsFreeCommand({
-            cmd: clickCmd,
-            target: `${originalCoords.x},${originalCoords.y}`,
-            value: '#doubleclick'
-          })
-        default:
-          throw new Error(
-            `aiComputerUse mouse command '${command}' has no handler; expected one of ${Object.keys(MOUSE_ACTION_LABELS).join(', ')}`
-          )
-      }
-    }
+    const cmd = row.input === 'move' ? moveCmd : clickCmd
+    const target = `${originalCoords.x},${originalCoords.y}`
+    const modifierNote = row.commandFields.value === undefined ? '' : ` (${row.commandFields.value})`
 
-    const uiVisionCmd = action.command === 'mouse_move' ? moveCmd : clickCmd
+    this._logMessage(`Action: ${cmd}${modifierNote} target: ${target}`, 'status')
+    store.dispatch(act.addLog('info', `Running ${cmd}${modifierNote} command target: ${target}`))
 
-    return executeMouseCommand(action.command)
+    return this._runCsFreeCommand({ cmd, target, ...row.commandFields })
       .then(() => {
         // don't show trailing zeros
         const _scaleFactor = capture.scaleFactor.toFixed(5).replace(/\.0+$/, '')
 
-        this._logMessage(`${uiVisionCmd} ${originalCoords.x},${originalCoords.y} (Scale factor: ${_scaleFactor})`, 'user', 'result')
+        this._logMessage(`${cmd} ${target} (Scale factor: ${_scaleFactor})`, 'user', 'result')
         return {
           success: true
         }
       })
       .then((result: any) => {
         if (result.success) {
-          const actionText: string | undefined = MOUSE_ACTION_LABELS[action.command]
-          if (actionText === undefined) {
-            throw new Error(
-              `aiComputerUse mouse command '${action.command}' has no result label; expected one of ${Object.keys(MOUSE_ACTION_LABELS).join(', ')}`
-            )
-          }
           this._logMessage(JSON.stringify(originalCoords), 'set-coordinate')
           return {
             success: true,
-            message: `${actionText} at ${action.x},${action.y}`,
+            message: `${row.label} at ${action.x},${action.y}`,
             coordinates: originalCoords
           }
         }
