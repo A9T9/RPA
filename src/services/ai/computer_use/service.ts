@@ -17,6 +17,7 @@ import {
 import { isCdpInputAvailable } from '@/services/cdp_input'
 import { desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
+import { ComputerUseParams } from './computer_use'
 
 interface ComputerUseServiceParams {
   runCsFreeCommands: any
@@ -248,7 +249,7 @@ export class ComputerUseService {
     return clickPoint
   }
 
-  handleMouseAction = async (action: any, capture: ProcessedImageResult | null) => {
+  handleMouseAction: ComputerUseParams['handleMouseAction'] = async (action, capture) => {
     if (capture === null) {
       throw new Error('aiComputerUse mouse action arrived before any screenshot: no capture scale exists to map its point to the screen; take a screenshot first')
     }
@@ -332,7 +333,7 @@ export class ComputerUseService {
       })
   }
 
-  handleKeyboardAction = async (action: any) => {
+  handleKeyboardAction: ComputerUseParams['handleKeyboardAction'] = async (action) => {
     console.log('handleKeyboardAction:>> action::', action)
 
     // Browser scope types via CDP (BType, no XModule); desktop scope needs
