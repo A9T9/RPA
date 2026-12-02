@@ -1,8 +1,7 @@
 import { getAIProviderConfig } from '../computer_use/service'
 import { reportUsage } from '@/services/usage'
 import { captureExecutionCloudCall } from '@/common/execution_locality'
-import ComputerUse from '../computer_use/computer_use'
-import { ComputerUseMessageType } from '../computer_use/model'
+import ComputerUse, { ComputerUseParams } from '../computer_use/computer_use'
 import { SamplingError } from '../computer_use/sampling'
 import { OPENAI_COMPAT } from '@/common/constant'
 import Ext from '@/common/web_extension'
@@ -10,7 +9,6 @@ import { getXModuleVersion } from '@/services/xmodules2/routing'
 import { chatCompletionsUrl } from '@/common/uiv_link'
 import { uivInstallHeader } from '../uivision_free_tier'
 import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from './reasoning'
-import { ProcessedImageResult } from '../vision_image_scale'
 
 // Agent sampling loop for OpenAI-compatible chat-completions endpoints
 // (OpenRouter, Ollama, LM Studio, ...). Mirrors the Anthropic Sampling class
@@ -24,16 +22,12 @@ export interface ISamplingEngine {
   setAPIKey: (apiKey: string) => void
 }
 
-export interface OpenAICompatSamplingParams {
+export interface OpenAICompatSamplingParams extends ComputerUseParams {
   provider: string
   baseURL: string
   apiKey: string
   model: string
-  captureScreenShotFunction: () => Promise<ArrayBuffer>
-  handleMouseAction: (action: any, capture: ProcessedImageResult | null) => Promise<any>
-  handleKeyboardAction: (action: any) => Promise<any>
   getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
-  logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
   // Which call this is, sent as X-UIV-Task and named as the JS API names it
   // (ai.computerUse, aichat), so a proxy can route by task instead of paying
   // for the strongest model every time. Optional: an unlabelled caller still
