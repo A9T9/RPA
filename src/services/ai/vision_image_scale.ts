@@ -1,6 +1,6 @@
-// Scales screenshots down to the pixel ceiling every vision provider is sent
-// at: a full-resolution screenshot is mostly wasted tokens, and every provider
-// bills for them. Reads the coordinate pairs a vision model names in that
+// Scales screenshots down to the size ceiling a vision provider is sent at,
+// most often the pixel budget: a full-resolution screenshot is mostly wasted
+// tokens, and every provider bills for them. Reads the coordinate pairs a vision model names in that
 // scaled image's space out of its reply.
 
 export const MAX_PIXELS = 1191888
@@ -19,7 +19,7 @@ const COORD_PAIR_PATTERNS = [
 export type Coord = { x: number; y: number }
 
 /**
- * Bytes and sizes of an image after scaling it to the pixel ceiling.
+ * Bytes and sizes of an image after scaling it to a size ceiling.
  */
 export type ProcessedImageResult = {
   scaledBuffer: ArrayBuffer
@@ -31,25 +31,47 @@ export type ProcessedImageResult = {
 }
 
 /**
- * Scale a PNG down to the pixel ceiling. Returns the bytes to send plus the
+ * A size ceiling a vision provider accepts.
+ */
+export interface VisionImageLimit {
+  /**
+   * Compute the factor that brings an image within the ceiling.
+   * @param width image width in pixels
+   * @param height image height in pixels
+   * @returns the factor, clamped to exactly 1 when the image already fits
+   */
+  fitFactor (width: number, height: number): number
+}
+
+/**
+ * The pixel budget most vision providers are sent at: keeps the aspect ratio
+ * and brings width × height under MAX_PIXELS.
+ */
+export const VISION_PIXEL_BUDGET: VisionImageLimit = {
+  fitFactor: (width, height) => Math.min(1, Math.sqrt(MAX_PIXELS / (width * height)))
+}
+
+/**
+ * Scale a PNG down to a limit's ceiling. Returns the bytes to send plus the
  * factor, because coordinates come back in the scaled image's space and have to
  * be divided back out — get this wrong and every click lands proportionally
  * off, which looks like a bad model rather than bad arithmetic.
+ * @param limit the ceiling the receiving provider accepts
  * @param imageBuffer PNG bytes of the full-resolution image
  * @returns the bytes to send, the factor applied, and the scaled and original sizes
  */
-export async function scaleForVision (imageBuffer: ArrayBuffer): Promise<ProcessedImageResult> {
+export async function scaleForVision (limit: VisionImageLimit, imageBuffer: ArrayBuffer): Promise<ProcessedImageResult> {
   // lazy: jimp is ~700 KB and must stay out of the eager panel bundle
   const { Jimp } = await import('jimp')
   const image = await Jimp.read(imageBuffer)
 
   const originalWidth = image.bitmap.width
   const originalHeight = image.bitmap.height
-  const totalPixels = originalWidth * originalHeight
+  const scaleFactor = limit.fitFactor(originalWidth, originalHeight)
   let result: ProcessedImageResult
 
-  if (totalPixels > MAX_PIXELS) {
-    const scaleFactor = Math.sqrt(MAX_PIXELS / totalPixels)
+  // fitFactor clamps to exactly 1, so a factor below 1 means the image exceeds the ceiling
+  if (scaleFactor < 1) {
     const scaledWidth = Math.round(originalWidth * scaleFactor)
     const scaledHeight = Math.round(originalHeight * scaleFactor)
 

@@ -13,7 +13,7 @@
 
 import { getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { askOpenAICompatible } from '@/services/ai/vision_prompt/service'
-import { scaleForVision } from '@/services/ai/vision_image_scale'
+import { scaleForVision, VISION_PIXEL_BUDGET } from '@/services/ai/vision_image_scale'
 import AnthropicService from '@/services/ai/anthropic/anthropic.service'
 import { dataURItoBlob } from '@/common/utils'
 
@@ -87,7 +87,7 @@ const parseLines = (text: string): Array<{ words: Array<{ text: string, x: numbe
  */
 export async function runAiProviderOcr (imageDataUrl: string): Promise<any> {
   const buffer = await dataURItoBlob(imageDataUrl).arrayBuffer()
-  const scaled = await scaleForVision(buffer)
+  const scaled = await scaleForVision(VISION_PIXEL_BUDGET, buffer)
   const providerConfig = getAIProviderConfig()
 
   let rawText: string

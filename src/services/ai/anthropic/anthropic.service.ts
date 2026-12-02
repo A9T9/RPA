@@ -1,8 +1,8 @@
 import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
 import { MessageParam } from '@anthropic-ai/sdk/resources'
-import { scaleImageIfNeeded } from './anthropic_image_geometry'
-import { parseCoordPairs, scaleForVision } from '../vision_image_scale'
+import { ANTHROPIC_SCREEN_BOUNDS } from './anthropic_image_geometry'
+import { parseCoordPairs, scaleForVision, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 
 import { ANTHROPIC } from '@/common/constant'
 
@@ -162,11 +162,11 @@ class AnthropicService {
     const recordCloudCall = captureExecutionCloudCall('anthropic')
     try {
       // Scale images if needed
-      const mainImageData = mainImageBuffer && (await scaleImageIfNeeded(mainImageBuffer))
-      const searchImageData = searchImageBuffer && (await scaleImageIfNeeded(searchImageBuffer))
+      const mainImageData = mainImageBuffer && (await scaleForVision(ANTHROPIC_SCREEN_BOUNDS, mainImageBuffer))
+      const searchImageData = searchImageBuffer && (await scaleForVision(ANTHROPIC_SCREEN_BOUNDS, searchImageBuffer))
 
-      const mainImageBase64 = mainImageData && Buffer.from(mainImageData.buffer).toString('base64')
-      const searchImageBase64 = searchImageData && Buffer.from(searchImageData.buffer).toString('base64')
+      const mainImageBase64 = mainImageData && Buffer.from(mainImageData.scaledBuffer).toString('base64')
+      const searchImageBase64 = searchImageData && Buffer.from(searchImageData.scaledBuffer).toString('base64')
 
       const anthropicMessagesContent: MessageParam['content'] = []
 
@@ -258,7 +258,7 @@ class AnthropicService {
   async aiScreenXYProcessImage(imageBuffer: ArrayBuffer, promptText: string): Promise<ProcessImageResult> {
     const recordCloudCall = captureExecutionCloudCall('anthropic')
     try {
-      const scaled = await scaleForVision(imageBuffer)
+      const scaled = await scaleForVision(VISION_PIXEL_BUDGET, imageBuffer)
       const imageBase64 = Buffer.from(scaled.scaledBuffer).toString('base64')
 
       const prompt_part1 = promptText // `Find the 3 dots Chrome menu icon coordinates` ;
