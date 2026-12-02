@@ -65,6 +65,17 @@ const OCR_LANGUAGE_TAGS: Record<string, string> = {
   ara: 'ar-SA'
 }
 
+// Classic OCR engine numbers -> the engine name a JS script writes; 99 reads
+// the OS reader's name when looked up
+const OCR_ENGINE_NAME_BY_NUMBER: Record<string, () => string> = {
+  98: () => 'builtin',
+  99: () => osLocalOcrEngineName(),
+  90: () => 'aiprovider',
+  1:  () => 'ocrspace_engine1',
+  2:  () => 'ocrspace_engine2',
+  3:  () => 'ocrspace_engine3'
+}
+
 // BCP-47 tag for an OCR.space language code — what the OS engines (and the
 // host's wait_for_text) take. undefined for unknown codes: the host then
 // uses its default (user-profile languages / ocrs' Latin models).
@@ -78,6 +89,16 @@ export const ocrLanguageTag = (code?: string): string | undefined =>
  */
 export const osLocalOcrEngineName = (): 'builtin_mac' | 'builtin_win' =>
   isMac() ? 'builtin_mac' : 'builtin_win'
+
+/**
+ * Return the engine name a classic OCR engine number selects (the OS reader's
+ * name for 99), or undefined when no engine holds that number. The number may
+ * arrive as a string key, eg a macro's '99'.
+ */
+export const ocrEngineNameForNumber = (engineNumber: string | number): string | undefined =>
+  Object.prototype.hasOwnProperty.call(OCR_ENGINE_NAME_BY_NUMBER, engineNumber)
+    ? OCR_ENGINE_NAME_BY_NUMBER[engineNumber]()
+    : undefined
 
 // Which OCR.space language codes the local OS OCR can read right now, from
 // the host's ocr_language_list (BCP-47 tags, e.g. Windows: the languages
