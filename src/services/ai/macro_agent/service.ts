@@ -13,7 +13,7 @@ import { getAIProviderConfig } from '../computer_use/service'
 import { ensureAllUrlsPermission } from '@/common/firefox_permission'
 import { isFreeTierConsentPending, mapUIVisionFreeTierError } from '../uivision_free_tier'
 import { ComputerUseMessageType } from '../computer_use/model'
-import { MACRO_AGENT_TOOLS, MacroAgentTools, LoggedImage, isUntouchedPreinstallDemo } from './tools'
+import { MACRO_AGENT_TOOLS, MacroAgentTools, MacroAgentToolsParams, LoggedImage, isUntouchedPreinstallDemo } from './tools'
 import { runAnthropic } from './macro_agent_turn_anthropic'
 import { runOpenAICompatible } from './macro_agent_turn_openai_compatible'
 import { MACRO_AGENT_SYSTEM_PROMPT } from '@macro-agent-prompt'
@@ -138,7 +138,7 @@ export interface MacroAgentServiceParams {
     image?: LoggedImage
   ) => void
   shouldStop: () => boolean
-  captureScreenShotFunction: (opts?: { desktop?: boolean }) => Promise<ArrayBuffer>
+  captureScreenShotFunction: MacroAgentToolsParams['captureScreenShotFunction']
 }
 
 // What one provider turn loop reads and extends: the chat history it appends
