@@ -37,7 +37,7 @@ const MOUSE_COMMAND_ROWS: Readonly<Record<MouseCommand, MouseCommandRow>> = {
 interface ComputerUseServiceParams {
   runCsFreeCommands: any
   value: any
-  captureScreenShotFunction: any
+  captureScreenShotFunction: ComputerUseParams['captureScreenShotFunction']
   isDesktop: boolean
   logMessage?: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
   getTerminationRequest?: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined

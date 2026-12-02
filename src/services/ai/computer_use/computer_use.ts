@@ -12,7 +12,7 @@ export interface ComputerUseActionResult {
 // sampling engines extend it through ComputerUseSamplingParams and forward
 // these fields unchanged
 export interface ComputerUseParams {
- captureScreenShotFunction: () => Promise<ArrayBuffer>
+ captureScreenShotFunction: () => Promise<ArrayBuffer | null>
  handleMouseAction: (action: any, capture: ProcessedImageResult | null) => Promise<ComputerUseActionResult>
  handleKeyboardAction: (action: any) => Promise<ComputerUseActionResult>
  logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
