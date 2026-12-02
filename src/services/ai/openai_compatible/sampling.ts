@@ -1,7 +1,7 @@
 import { getAIProviderConfig } from '../computer_use/service'
 import { reportUsage } from '@/services/usage'
 import { captureExecutionCloudCall } from '@/common/execution_locality'
-import ComputerUse, { ComputerUseSamplingParams } from '../computer_use/computer_use'
+import ComputerUse, { ComputerUseSamplingParams, MOUSE_COMMANDS } from '../computer_use/computer_use'
 import { SamplingError } from '../computer_use/sampling'
 import { OPENAI_COMPAT } from '@/common/constant'
 import Ext from '@/common/web_extension'
@@ -61,7 +61,7 @@ const COMPUTER_TOOL = {
       properties: {
         action: {
           type: 'string',
-          enum: ['screenshot', 'left_click', 'right_click', 'double_click', 'mouse_move', 'type', 'key'],
+          enum: ['screenshot', ...MOUSE_COMMANDS, 'type', 'key'],
           description: 'The action to perform'
         },
         coordinate: {
