@@ -575,7 +575,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
           : ''
         // Which display is the browser on? Desktop vision follows it.
         return Promise.all([
-          api.invoke('get_display_list').catch(() => null),
+          api.getDisplayList().catch(() => null),
           api.invoke('get_active_browser_outer_rect', {}).catch(() => null)
         ]).then(([displays, rect]: [any[] | null, any | null]) => {
           let displayNote = ''

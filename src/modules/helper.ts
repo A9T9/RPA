@@ -180,12 +180,12 @@ export const desktopCaptureDisplayOrigin = async (
     // that display's, not the foreground-browser guess (they differ exactly
     // when the hint matters: a non-browser app focused mid-run).
     if (displayHint) {
-      const displays: any[] = await api.invoke('get_display_list')
+      const displays: any[] = await api.getDisplayList()
       const hd = (displays || []).find((d: any) => d.x === displayHint.x && d.y === displayHint.y)
       if (hd) return await displayOriginToDip(hd)
     }
     const [displays, rect] = await Promise.all([
-      api.invoke('get_display_list') as Promise<any[]>,
+      api.getDisplayList(),
       api.invoke('get_active_browser_outer_rect', {}).catch(() => null)
     ])
     if (!displays || !displays.length || !rect) return { x: 0, y: 0 }
@@ -258,7 +258,7 @@ export const desktopCaptureToClickPoint = async (captureWidth: number, capturePo
 
 const desktopDisplayOrigin = async (rect: { x: number; y: number; width: number; height: number }): Promise<{ x: number; y: number }> => {
   try {
-    const displays: any[] = await getXModule2API().invoke('get_display_list')
+    const displays: any[] = await getXModule2API().getDisplayList()
     const anchor = await getDesktopDipAnchor()
     // The incoming rect is DIP space (a stored search result) — compare
     // against DIP display bounds. With an anchor the browser's display maps

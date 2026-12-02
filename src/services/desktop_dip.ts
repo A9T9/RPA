@@ -120,7 +120,7 @@ const getDisplayList = (): Promise<any[]> => {
   if (displayListCache && now - displayListCache.at < DISPLAY_LIST_CACHE_MS) {
     return Promise.resolve(displayListCache.value)
   }
-  return getXModule2API().invoke('get_display_list')
+  return getXModule2API().getDisplayList()
     .then((displays: any[]) => {
       displayListCache = { at: Date.now(), value: displays || [] }
       return displayListCache.value
