@@ -2699,8 +2699,7 @@ export class MacroAgentTools {
       // capture pixels" assumption here predated that normalization and drew
       // every OCR box at 1/scale of its true position (boxes floating
       // up-left of the words on any scaled display). Browser-scope OCR is
-      // viewport CSS px like browser clicks.
-      const ocrToRaw = (v: number) => Math.round(v * (desktop ? screenScale : dpr))
+      // viewport CSS px like browser clicks, so OCR boxes scale through toRaw.
       // for the engine hint below: searches that ran on the weak Javascript
       // OCR while the XModule reader sat installed get called out per search
       const xmoduleOcr = ocrEntries.length ? await isXModuleOcrAvailable().catch(() => false) : false
@@ -2723,8 +2722,8 @@ export class MacroAgentTools {
           ocrNumber++
           const rx = toRawX(m.rect.left)
           const ry = toRawY(m.rect.top)
-          const rw = Math.max(4, ocrToRaw(m.rect.width))
-          const rh = Math.max(4, ocrToRaw(m.rect.height))
+          const rw = Math.max(4, toRaw(m.rect.width))
+          const rh = Math.max(4, toRaw(m.rect.height))
           // white-backed red box, same contrast trick as the arrows
           this.drawRectOutline(image, rx - 2, ry - 2, rw + 4, rh + 4, 0xffffffff)
           this.drawRectOutline(image, rx, ry, rw, rh, 0xff2020ff)
@@ -2805,8 +2804,8 @@ export class MacroAgentTools {
       }
       for (const entry of ocrEntries) {
         if (!entry.area) continue
-        this.drawRectOutline(image, toRawX(entry.area.left) - 2, toRawY(entry.area.top) - 2, ocrToRaw(entry.area.width) + 4, ocrToRaw(entry.area.height) + 4, 0xffffffff)
-        this.drawRectOutline(image, toRawX(entry.area.left), toRawY(entry.area.top), ocrToRaw(entry.area.width), ocrToRaw(entry.area.height), BLUE)
+        this.drawRectOutline(image, toRawX(entry.area.left) - 2, toRawY(entry.area.top) - 2, toRaw(entry.area.width) + 4, toRaw(entry.area.height) + 4, 0xffffffff)
+        this.drawRectOutline(image, toRawX(entry.area.left), toRawY(entry.area.top), toRaw(entry.area.width), toRaw(entry.area.height), BLUE)
         areaCount++
       }
 
