@@ -12,8 +12,7 @@ import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import { getAIProviderConfig } from '../computer_use/service'
 import { ensureAllUrlsPermission } from '@/common/firefox_permission'
 import { isFreeTierConsentPending, mapUIVisionFreeTierError } from '../uivision_free_tier'
-import { ComputerUseMessageType } from '../computer_use/model'
-import { MACRO_AGENT_TOOLS, MacroAgentTools, MacroAgentToolsParams, LoggedImage, isUntouchedPreinstallDemo } from './tools'
+import { MACRO_AGENT_TOOLS, MacroAgentTools, MacroAgentToolsParams, isUntouchedPreinstallDemo } from './tools'
 import { runAnthropic } from './macro_agent_turn_anthropic'
 import { runOpenAICompatible } from './macro_agent_turn_openai_compatible'
 import { MACRO_AGENT_SYSTEM_PROMPT } from '@macro-agent-prompt'
@@ -129,14 +128,7 @@ export interface AgentHistory {
 }
 
 export interface MacroAgentServiceParams {
-  // the optional 4th argument carries a vision image a tool just created, so
-  // the chat can show the crop and not just its file name
-  logMessage: (
-    message: string,
-    userOrAi?: ComputerUseMessageType,
-    isActionOrResult?: 'action' | 'result',
-    image?: LoggedImage
-  ) => void
+  logMessage: MacroAgentToolsParams['logMessage']
   shouldStop: () => boolean
   captureScreenShotFunction: MacroAgentToolsParams['captureScreenShotFunction']
 }

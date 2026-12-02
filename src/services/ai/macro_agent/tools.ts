@@ -1294,6 +1294,8 @@ export interface LoggedImage {
 }
 
 export interface MacroAgentToolsParams {
+  // the optional 4th argument carries a vision image a tool just created, so
+  // the chat can show the crop and not just its file name
   logMessage: (
     message: string,
     userOrAi?: ComputerUseMessageType,
