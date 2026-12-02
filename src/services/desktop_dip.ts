@@ -109,8 +109,30 @@ export const findDisplayHoldingPoint = <D extends DisplayHintRect>(displays: D[]
  * Returns the display holding a window rect's center, or undefined when none
  * does; the rect shares the displays' units.
  */
-export const findDisplayHoldingRectCenter = <D extends DisplayHintRect>(displays: D[], rect: DisplayHintRect): D | undefined =>
+const findDisplayHoldingRectCenter = <D extends DisplayHintRect>(displays: D[], rect: DisplayHintRect): D | undefined =>
   findDisplayHoldingPoint(displays, { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
+
+/**
+ * Fetches a fresh display list and the foreground browser window rect, and
+ * returns the list with the display holding the window's center.
+ *
+ * The browser display is undefined when the host reports no browser window
+ * or no display holds its center. The rect and the raw display bounds share
+ * units per platform: physical px on Windows, points on macOS. Rejects when
+ * the display list request fails.
+ */
+export const fetchBrowserDisplay = async (): Promise<{ displays: any[], browserDisplay: any | undefined }> => {
+  const api = getXModule2API()
+  const [displays, rect] = await Promise.all([
+    api.getDisplayList(),
+    api.invoke('get_active_browser_outer_rect', {}).catch(() => null)
+  ])
+
+  // Normalize a missing host reply to an empty list.
+  const displayList: any[] = displays || []
+  const browserDisplay = rect == null ? undefined : findDisplayHoldingRectCenter(displayList, rect)
+  return { displays: displayList, browserDisplay }
+}
 
 // Displays move/rescale rarely; don't pay a host round-trip per capture.
 let displayListCache: { at: number, value: any[] } | null = null
