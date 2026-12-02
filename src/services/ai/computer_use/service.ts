@@ -40,7 +40,7 @@ interface ComputerUseServiceParams {
   captureScreenShotFunction: ComputerUseParams['captureScreenShotFunction']
   isDesktop: boolean
   logMessage?: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
-  getTerminationRequest?: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
+  getTerminationRequest?: ComputerUseSamplingParams['getTerminationRequest']
 }
 
 // Which AI backend drives the agent loop (set in Settings > AI)
@@ -150,7 +150,7 @@ export class ComputerUseService {
   // Captured at construction, i.e. inside the play() that runs the
   // aiComputerUse command this loop serves.
   private playUID: number | null = currentPlayUID()
-  private _getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
+  private _getTerminationRequest: ComputerUseSamplingParams['getTerminationRequest']
   private messages: ClaudeSamplingMessage[] = []
   private sampling: ISamplingEngine
   // provider+model+baseURL the current sampling was built for — recreate on change
