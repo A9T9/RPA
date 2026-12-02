@@ -4,7 +4,7 @@ import { getPlayer, Player } from '@/common/player'
 import { compose, isTupleMember } from '@/common/ts_utils'
 import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
-import Sampling, { ClaudeSamplingMessage, SamplingError, SamplingParams } from './sampling'
+import Sampling, { ClaudeSamplingMessage, SamplingError } from './sampling'
 import OpenAICompatSampling, { ISamplingEngine } from '../openai_compatible/sampling'
 import { Coord, ProcessedImageResult, unscaleCoord } from '../vision_image_scale'
 import {
@@ -17,7 +17,7 @@ import {
 import { isCdpInputAvailable } from '@/services/cdp_input'
 import { desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
-import { CLICK_COMMANDS, ComputerUseParams, MOUSE_COMMANDS, MouseCommand } from './computer_use'
+import { CLICK_COMMANDS, ComputerUseParams, ComputerUseSamplingParams, MOUSE_COMMANDS, MouseCommand } from './computer_use'
 
 // Describe one mouse command: its result label and the extra fields its input command takes
 interface MouseCommandRow {
@@ -197,30 +197,29 @@ export class ComputerUseService {
     this.currentLoop = 0
     this.samplingKey = `${providerConfig.provider}|${providerConfig.model}|${providerConfig.baseURL}`
 
+    // Build the model and action callbacks both sampling engines share
+    const sharedSamplingParams: ComputerUseSamplingParams = {
+      model: providerConfig.model,
+      captureScreenShotFunction: this.params.captureScreenShotFunction,
+      handleMouseAction: this.handleMouseAction,
+      handleKeyboardAction: this.handleKeyboardAction,
+      getTerminationRequest: this._getTerminationRequest,
+      logMessage: this._logMessage
+    }
+
     if (providerConfig.provider === 'anthropic') {
-      const samplingProps: SamplingParams = {
-        model: providerConfig.model,
+      this.sampling = new Sampling({
+        ...sharedSamplingParams,
         anthropicAPIKey: providerConfig.apiKey,
-        anthropicBaseURL: providerConfig.baseURL,
-        captureScreenShotFunction: this.params.captureScreenShotFunction,
-        handleMouseAction: this.handleMouseAction,
-        handleKeyboardAction: this.handleKeyboardAction,
-        getTerminationRequest: this._getTerminationRequest,
-        logMessage: this._logMessage
-      }
-      this.sampling = new Sampling(samplingProps)
+        anthropicBaseURL: providerConfig.baseURL
+      })
     } else {
       this.sampling = new OpenAICompatSampling({
+        ...sharedSamplingParams,
         provider: providerConfig.provider,
         task: 'ai.computerUse',
         baseURL: providerConfig.baseURL,
-        apiKey: providerConfig.apiKey,
-        model: providerConfig.model,
-        captureScreenShotFunction: this.params.captureScreenShotFunction,
-        handleMouseAction: this.handleMouseAction,
-        handleKeyboardAction: this.handleKeyboardAction,
-        getTerminationRequest: this._getTerminationRequest,
-        logMessage: this._logMessage
+        apiKey: providerConfig.apiKey
       })
     }
   }
