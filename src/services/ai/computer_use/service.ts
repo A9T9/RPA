@@ -254,11 +254,8 @@ export class ComputerUseService {
     }
 
     const isDesktop = this.params.isDesktop
-    console.log('#220 isDesktop:>> ', isDesktop)
 
     const originalCoords = await this.captureToClickPoint(capture, action)
-
-    console.log('originalCoords:>> ', originalCoords)
 
     // Browser scope uses the CDP-based B commands (no XModule needed, works
     // with the window in the background). Desktop scope still needs XModule.
@@ -272,9 +269,6 @@ export class ComputerUseService {
     const moveCmd = useOsInput ? 'XMove' : 'BMove'
 
     const executeMouseCommand = (command: any) => {
-      console.log('executeMouseCommand:>> command:>> ', command)
-      console.log('#220 executeMouseCommand:>> isDesktop:>> ', isDesktop)
-
       const target = `${originalCoords.x},${originalCoords.y}`
       switch (command) {
         case 'mouse_move':
@@ -316,9 +310,7 @@ export class ComputerUseService {
     const uiVisionCmd = action.command === 'mouse_move' ? moveCmd : clickCmd
 
     return executeMouseCommand(action.command)
-      .then((result: any) => {
-        console.log('handleMouseAction:>> result:>> ', result)
-
+      .then(() => {
         // don't show trailing zeros
         const _scaleFactor = capture.scaleFactor.toFixed(5).replace(/\.0+$/, '')
 
