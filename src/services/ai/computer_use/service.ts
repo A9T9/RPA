@@ -1,7 +1,7 @@
 import * as act from '@/actions'
 import * as C from '@/common/constant'
 import { getPlayer, Player } from '@/common/player'
-import { compose, isLinux } from '@/common/ts_utils'
+import { compose } from '@/common/ts_utils'
 import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import Sampling, { ClaudeSamplingMessage, SamplingError, SamplingParams } from './sampling'
@@ -15,8 +15,7 @@ import {
   mapUIVisionFreeTierError
 } from '../uivision_free_tier'
 import { isCdpInputAvailable } from '@/services/cdp_input'
-import { getDesktopCaptureHint } from '@/services/desktop_dip'
-import { desktopCaptureDisplayOrigin } from '@/modules/helper'
+import { desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
 
 interface ComputerUseServiceParams {
@@ -226,46 +225,27 @@ export class ComputerUseService {
   }
 
   /**
-   * Returns the divisor mapping a point in the image sent to the model to the
-   * click command's unit: CSS px in browser scope, DIP screen points on the
-   * desktop.
+   * Maps a point in the image sent to the model to the click command's unit:
+   * CSS px in browser scope, global DIP screen points on the desktop.
    * @param capture the last screenshot as scaled for the model
-   * @returns the image scale factor times the capture's px per click unit
+   * @param point a point in the image sent to the model
+   * @returns the click point, rounded to whole units
    */
-  captureToClickFactor = (capture: ProcessedImageResult): number => {
-    let clickScale: number
+  captureToClickPoint = async (capture: ProcessedImageResult, point: Coord): Promise<Coord> => {
+    let clickPoint: Coord
     if (!this.params.isDesktop) {
       // browser scope clicks in CSS px; the capture file holds device px
-      clickScale = window.devicePixelRatio
-    } else if (isLinux()) {
-      // a Linux desktop capture holds physical px; divide by devicePixelRatio
-      // alone, as ai.find and the Linux beacon click in script_runner.js do
-      clickScale = window.devicePixelRatio
+      clickPoint = unscaleCoord(point, capture.scaleFactor * window.devicePixelRatio)
     } else {
-      // other desktops click in DIP screen points: divide by the capture's px
-      // per point measured off its width, as ai.find does
-      clickScale = window.screen.width > 0 ? capture.originalWidth / window.screen.width : 1
+      // the desktop converter takes capture px and adds the captured
+      // display's origin; round once the origin is in
+      const screenPoint = await desktopCaptureToClickPoint(capture.originalWidth, {
+        x: point.x / capture.scaleFactor,
+        y: point.y / capture.scaleFactor
+      })
+      clickPoint = { x: Math.round(screenPoint.x), y: Math.round(screenPoint.y) }
     }
-    return capture.scaleFactor * clickScale
-  }
-
-  /**
-   * Returns the origin a converted capture point is offset by to reach the
-   * click command's coordinate space.
-   * @returns 0,0 in browser scope; on the desktop, the global DIP origin of
-   *   the display the capture shows
-   */
-  captureToClickOrigin = async (): Promise<Coord> => {
-    let origin: Coord
-    if (!this.params.isDesktop) {
-      // browser scope clicks relative to the viewport the capture shows
-      origin = { x: 0, y: 0 }
-    } else {
-      // look up the display through the same hint the capture used, since a
-      // display left of or above the primary sits at negative global points
-      origin = await desktopCaptureDisplayOrigin(await getDesktopCaptureHint())
-    }
-    return origin
+    return clickPoint
   }
 
   handleMouseAction = async (action: any, capture: ProcessedImageResult | null) => {
@@ -276,9 +256,7 @@ export class ComputerUseService {
     const isDesktop = this.params.isDesktop
     console.log('#220 isDesktop:>> ', isDesktop)
 
-    const clickOrigin = await this.captureToClickOrigin()
-    const unscaledCoords = unscaleCoord(action, this.captureToClickFactor(capture))
-    const originalCoords = { x: unscaledCoords.x + clickOrigin.x, y: unscaledCoords.y + clickOrigin.y }
+    const originalCoords = await this.captureToClickPoint(capture, action)
 
     console.log('originalCoords:>> ', originalCoords)
 

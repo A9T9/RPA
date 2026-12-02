@@ -24,9 +24,7 @@ import { isXModuleOcrAvailable } from '@/modules/ocr'
 import { searchImageInExtensionRouted as searchImageInExtension } from '@/services/vision2/router'
 import ComputerUse from '../computer_use/computer_use'
 import { Coord, scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
-import { desktopCaptureDisplayOrigin } from '@/modules/helper'
-import { isLinux } from '@/common/ts_utils'
-import { getDesktopCaptureHint } from '@/services/desktop_dip'
+import { desktopCaptureClickOrigin, desktopCaptureClickScale, desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from '../computer_use/model'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
@@ -2454,11 +2452,18 @@ export class MacroAgentTools {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { text: `Error: ${tool}: x and y must be numbers (pixels of the last screenshot).`, isError: true }
     const raw = this.toRawRect({ x, y, w: 1, h: 1 })
     const desktop = !!this.lastShot.desktop
-    const scale = this.captureScale(desktop, this.lastShot.width) || 1
-    const displayPoint = unscaleCoord(raw, scale)
-    const origin = await this.captureOrigin(desktop)
-    const px = displayPoint.x + origin.x
-    const py = displayPoint.y + origin.y
+    let clickPoint: Coord
+    if (desktop) {
+      // the desktop converter adds the captured display's origin; round once
+      // the origin is in
+      const screenPoint = await desktopCaptureToClickPoint(this.lastShot.width, raw)
+      clickPoint = { x: Math.round(screenPoint.x), y: Math.round(screenPoint.y) }
+    } else {
+      // tab points are viewport CSS px: divide by the tab's devicePixelRatio
+      clickPoint = unscaleCoord(raw, this.captureScale(false, this.lastShot.width) || 1)
+    }
+    const px = clickPoint.x
+    const py = clickPoint.y
     const where = desktop ? `screen point ${px},${py} (logical px)` : `viewport point ${px},${py} (CSS px)`
     // the run log names the CALLER, not just the tool: "mcp:click_at completed"
     // next to "Executing: uiv.desktop.mouse.click" tells a tool call from a uiv
@@ -3560,13 +3565,10 @@ export class MacroAgentTools {
   // clicked 500px off: the icon sat at 1219,76 in the image and 1730,113 on the
   // screen, the macro ran clean, and it opened the wrong thing.
   // physical capture px -> uiv logical px: the captured display's scale for a
-  // desktop shot (devicePixelRatio on Linux, else physical width over the
-  // display's logical width), the page's devicePixelRatio for a tab shot
+  // desktop shot (desktopCaptureClickScale), the page's devicePixelRatio for a
+  // tab shot
   private captureScale (desktop: boolean, physicalWidth: number): number {
-    // a Linux desktop capture holds physical px; ai.find and the Linux beacon
-    // click in script_runner.js divide it by devicePixelRatio alone
-    if (desktop && isLinux()) return window.devicePixelRatio || 1
-    if (desktop) return window.screen && window.screen.width ? physicalWidth / window.screen.width : (window.devicePixelRatio || 1)
+    if (desktop) return desktopCaptureClickScale(physicalWidth)
     // the tab's ratio as measured at capture time (page zoom included); the
     // panel's is only a fallback for a tab that could not be asked
     if (this.lastShot && !this.lastShot.desktop && this.lastShot.tabDpr) return this.lastShot.tabDpr
@@ -3582,7 +3584,7 @@ export class MacroAgentTools {
   private captureOrigin = async (desktop: boolean): Promise<Coord> => {
     let origin: Coord
     if (desktop) {
-      origin = await desktopCaptureDisplayOrigin(await getDesktopCaptureHint())
+      origin = await desktopCaptureClickOrigin()
     } else {
       // tab points are viewport CSS px relative to the captured tab
       origin = { x: 0, y: 0 }
