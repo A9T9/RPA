@@ -1,8 +1,3 @@
-interface Coordinates {
-  coords: Array<{ x: number; y: number }>
-  isSinglePoint?: boolean
-}
-
 type ScaleImageIfNeededResult = {
   buffer: ArrayBuffer 
   scaleFactor: number
@@ -12,30 +7,6 @@ type ScaleImageIfNeededResult = {
 
 const MAX_WIDTH = 1280
 const MAX_HEIGHT = 800
-
-export function parseCoordinates(responseText: string): Coordinates {
-  // Split by ||| separator
-  const parts = responseText.split('|||').filter((part) => part.trim())
-
-  // Parse coordinates based on number of parts
-  const coordinates = parts
-    .map((part) => {
-      const matches = part.match(/(\d+)\s*,\s*(\d+)/)
-      if (matches) {
-        return {
-          x: parseInt(matches[1]),
-          y: parseInt(matches[2])
-        }
-      }
-      return null
-    })
-    .filter((coord): coord is Coordinates['coords'][number] => coord !== null)
-
-  return {
-    coords: coordinates,
-    isSinglePoint: coordinates.length === 1
-  }
-}
 
 // ** Using Jimp
 export async function scaleImageIfNeeded(imageBuffer: ArrayBuffer): Promise<ScaleImageIfNeededResult> {

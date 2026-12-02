@@ -7,7 +7,7 @@ import { chatCompletionsUrl } from '@/common/uiv_link'
 import { uivInstallHeader } from '@/services/ai/uivision_free_tier'
 import { CoordSpace, coordSpaceForModel } from '@/services/ai/openai_compatible/sampling'
 import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from '@/services/ai/openai_compatible/reasoning'
-import { scaleForVision } from '@/services/ai/vision_image_scale'
+import { Coord, parseCoordPairs, scaleForVision } from '@/services/ai/vision_image_scale'
 
 // OpenAI-compatible vision calls for aiPrompt and aiScreenXY.
 //
@@ -21,8 +21,6 @@ import { scaleForVision } from '@/services/ai/vision_image_scale'
 // This module is the other half. The Anthropic path stays exactly as it was
 // (see AnthropicService) — it is what the demos were tuned against — and
 // everything else comes through here.
-
-type Coord = { x: number; y: number }
 
 export type VisionResult = {
   coords: Coord[]
@@ -153,29 +151,6 @@ export async function askOpenAICompatible (
   return { text, coordSpace, imageScales }
 }
 
-/**
- * Coordinates out of a reply. The prompt asks for "x,y|||", but models
- * embellish — "(412, 660)", "x=412 y=660", a sentence around it — so this takes
- * the first plausible pair rather than insisting on the exact format. Returning
- * nothing is better than returning a number scraped out of prose, so a match
- * needs two integers close together.
- */
-export function parseCoordsFromText (text: string): Coord[] {
-  const cleaned = String(text).replace(/\|\|\|/g, ' ')
-
-  const patterns = [
-    /x\s*[=:]\s*(\d+)\s*[, ]\s*y\s*[=:]\s*(\d+)/i,
-    /\(\s*(\d+)\s*,\s*(\d+)\s*\)/,
-    /\b(\d{1,5})\s*,\s*(\d{1,5})\b/
-  ]
-
-  for (const re of patterns) {
-    const m = re.exec(cleaned)
-    if (m) return [{ x: parseInt(m[1], 10), y: parseInt(m[2], 10) }]
-  }
-  return []
-}
-
 /** aiPrompt for every non-Anthropic provider: text (+images) in, text out. */
 export async function visionPrompt (
   mainImageBuffer: ArrayBuffer | null,
@@ -183,7 +158,7 @@ export async function visionPrompt (
   promptText: string
 ): Promise<VisionResult> {
   const answer = await askOpenAICompatible(promptText, [mainImageBuffer, searchImageBuffer], 'ai.ask')
-  const rawCoords = parseCoordsFromText(answer.text)
+  const rawCoords = parseCoordPairs(answer.text).slice(0, 1)
 
   // Any coordinates in the answer name a spot on the MAIN image, which
   // askOpenAICompatible may have downscaled to the pixel ceiling — so the same
@@ -227,7 +202,7 @@ export async function visionLocate (
   // aiScreenXY is the one that needs real spatial grounding — the task most
   // worth routing to a stronger model
   const answer = await askOpenAICompatible(prompt, [scaled.scaledBuffer], 'ai.find')
-  const rawCoords = parseCoordsFromText(answer.text)
+  const rawCoords = parseCoordPairs(answer.text).slice(0, 1)
 
   if (!rawCoords.length) {
     return { coords: [{ x: 0, y: 0 }], isSinglePoint: false, aiResponse: answer.text }
