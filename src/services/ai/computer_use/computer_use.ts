@@ -1,19 +1,10 @@
 import { ComputerUseMessageType } from './model'
+import { scaleForVision } from '../vision_image_scale'
 
 export interface ComputerUseActionResult {
   success: boolean
   message: string
   coordinates: string[] | number[]
-}
-
-type ProcessedImageResult = {
-  originalMetadata: any
-  scaledBuffer: ArrayBuffer
-  scaleFactor: number
-  scaledWidth: number
-  scaledHeight: number
-  originalWidth: number
-  originalHeight: number
 }
 
 interface ComputerUseParams {
@@ -26,7 +17,6 @@ interface ComputerUseParams {
 class ComputerUse {
   screenshotCount: number
   lastCoords: any
-  MAX_PIXELS: number
   config: any
   keyMap: any
   scaleFactor: number
@@ -37,7 +27,6 @@ class ComputerUse {
   constructor( private params: ComputerUseParams  ) {
     this.screenshotCount = 0
     this.lastCoords = null
-    this.MAX_PIXELS = 1191888
     this.scaleFactor = 1
     this.config = {
       timeoutSeconds: 30,
@@ -79,49 +68,6 @@ class ComputerUse {
       F12: '${KEY_F12}'
     }
   }
-
-  async processImage(imageBuffer: ArrayBuffer): Promise<ProcessedImageResult>  {
-    // Lazy-load jimp (~700 KB) so it stays out of the eager panel bundle
-    const { Jimp } = await import('jimp')
-    const image = await Jimp.read(imageBuffer)
-
-    const metadata = {
-      width: image.bitmap.width,
-      height: image.bitmap.height
-    }
-
-    console.log(`Original dimensions: ${metadata.width} x ${metadata.height}`)
-
-    let scaledBuffer = imageBuffer
-    let scaleFactor = 1
-    let scaledWidth = metadata.width
-    let scaledHeight = metadata.height
-
-    const totalPixels = metadata.width * metadata.height
-
-    if (totalPixels > this.MAX_PIXELS) {
-      scaleFactor = Math.sqrt(this.MAX_PIXELS / totalPixels)
-      scaledWidth = Math.round(metadata.width * scaleFactor)
-      scaledHeight = Math.round(metadata.height * scaleFactor)
-
-      console.log(`Scaling image by factor ${scaleFactor.toFixed(3)}`)
-      console.log(`Scaled dimensions: ${scaledWidth} x ${scaledHeight}`)
-
-      image.resize({ w: scaledWidth, h: scaledHeight })
-
-      scaledBuffer = await image.getBuffer('image/png')
-    }
-
-    return {
-      originalMetadata: metadata,
-      scaledBuffer,
-      scaleFactor,
-      scaledWidth,
-      scaledHeight,
-      originalWidth: metadata.width,
-      originalHeight: metadata.height
-    }
-  } 
 
   async processAction(action: any) {
     console.log('Processing action:', action)
@@ -276,7 +222,7 @@ class ComputerUse {
     this.params.logMessage('Screenshot taken', 'user', 'result')
     // console.log('imageBuffer:>> ', imageBuffer)
 
-    const processedImage = await this.processImage(imageBuffer)
+    const processedImage = await scaleForVision(imageBuffer)
     this.scaleFactor = processedImage.scaleFactor || 1
     this.lastImageSize = { width: processedImage.scaledWidth, height: processedImage.scaledHeight }
 

@@ -2,6 +2,7 @@ import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
 import { MessageParam } from '@anthropic-ai/sdk/resources'
 import { parseCoordinates, scaleImageIfNeeded } from './anthropic_image_geometry'
+import { scaleForVision } from '../vision_image_scale'
 // import sharp, { Metadata } from 'sharp'
 
 import { ANTHROPIC } from '@/common/constant'
@@ -19,8 +20,6 @@ class AnthropicService {
   private anthropic: Anthropic
   // AI_MODEL = 'claude-3-5-sonnet-20241022'
   MAX_TOKENS = 1024
-
-  MAX_PIXELS = 1191888 // Maximum total pixels
 
   /**
    * Create an Anthropic API client.
@@ -261,44 +260,11 @@ class AnthropicService {
   async aiScreenXYProcessImage(imageBuffer: ArrayBuffer, promptText: string): Promise<ProcessImageResult> {
     const recordCloudCall = captureExecutionCloudCall('anthropic')
     try {
-      // Lazy-load jimp (~700 KB) so it stays out of the eager panel bundle
-      const { Jimp } = await import('jimp')
-      const image = await Jimp.read(imageBuffer)
-
-      const metadata = {
-        width: image.bitmap.width,
-        height: image.bitmap.height
-      }
-
-      console.log(`Original dimensions: ${metadata.width} x ${metadata.height}`)
-
-      let scaledBuffer = imageBuffer
-      let scaleFactor = 1
-      let scaledWidth = metadata.width
-      let scaledHeight = metadata.height
-
-      // Calculate total pixels
-      const totalPixels = metadata.width * metadata.height
-
-      // Scale if needed
-      if (totalPixels > this.MAX_PIXELS) {
-        scaleFactor = Math.sqrt(this.MAX_PIXELS / totalPixels)
-        scaledWidth = Math.round(metadata.width * scaleFactor)
-        scaledHeight = Math.round(metadata.height * scaleFactor)
-
-        console.log(`Scaling image by factor ${scaleFactor.toFixed(3)}`)
-        console.log(`Scaled dimensions: ${scaledWidth} x ${scaledHeight}`)
-
-        // image.resize(256, 256); // resize
-        image.resize({ w: scaledWidth, h: scaledHeight })
-
-        scaledBuffer = await image.getBuffer('image/png')
-      }
-
-      const imageBase64 = Buffer.from(scaledBuffer).toString('base64')
+      const scaled = await scaleForVision(imageBuffer)
+      const imageBase64 = Buffer.from(scaled.scaledBuffer).toString('base64')
 
       const prompt_part1 = promptText // `Find the 3 dots Chrome menu icon coordinates` ;
-      const prompt_part2 = `. DO NOT take a screenshot - instead, analyze the provided image (${scaledWidth} x ${scaledHeight} pixels). Return ONLY the x,y coordinates in this format: x,y|||`
+      const prompt_part2 = `. DO NOT take a screenshot - instead, analyze the provided image (${scaled.scaledWidth} x ${scaled.scaledHeight} pixels). Return ONLY the x,y coordinates in this format: x,y|||`
       const prompt = prompt_part1 + prompt_part2
 
       //const prompt = `Find the 3 dots Chrome menu icon coordinates  DO NOT take a screenshot - instead, analyze the provided image (${scaledWidth} x ${scaledHeight} pixels). Return ONLY the x,y coordinates in this format: x,y|||`
@@ -314,8 +280,8 @@ class AnthropicService {
           {
             type: ANTHROPIC.COMPUTER_USE_TOOL_VERSION,
             name: 'computer',
-            display_width_px: scaledWidth,
-            display_height_px: scaledHeight,
+            display_width_px: scaled.scaledWidth,
+            display_height_px: scaled.scaledHeight,
             display_number: 1
           }
         ],
@@ -347,19 +313,19 @@ class AnthropicService {
 
       // let macScaleFactor =  await getNativeXYAPI().getScalingFactor()
 
-      console.log('scaleFactor', scaleFactor)
+      console.log('scaleFactor', scaled.scaleFactor)
       // console.log('macScaleFactor', macScaleFactor)
 
       // Scale coordinates back to original size
       const originalComputerUseCoords = computerUseCoords.coords.map((coord) => ({
-        x: Math.round(coord.x / scaleFactor / window.devicePixelRatio),
-        y: Math.round(coord.y / scaleFactor / window.devicePixelRatio)
+        x: Math.round(coord.x / scaled.scaleFactor / window.devicePixelRatio),
+        y: Math.round(coord.y / scaled.scaleFactor / window.devicePixelRatio)
       }))
 
       // Log coordinates
       console.log('Computer Use API coordinates:')
       if (computerUseCoords.coords.length > 0) {
-        if (scaleFactor !== 1) {
+        if (scaled.scaleFactor !== 1) {
           console.log(`Scaled position: ${computerUseCoords.coords[0].x}, ${computerUseCoords.coords[0].y}`)
           console.log(`Original position: ${originalComputerUseCoords[0].x}, ${originalComputerUseCoords[0].y}`)
         } else {
