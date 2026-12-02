@@ -7,6 +7,7 @@ import Ext from '../../common/web_extension'
 import { xmodules2Active } from '../xmodules2/routing'
 import { getXModule2API } from '../xmodules2/native'
 import log from '../../common/log'
+import { Rect } from '../../common/types'
 
 export type PromiseFunc = (...args: any[]) => Promise<any>
 export type APIGroup    = Record<string, PromiseFunc>
@@ -26,13 +27,6 @@ export enum MouseEventType {
   CtrlClick,
   ShiftClick,
   TripleClick
-}
-
-export type Rect = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 }
 
 export type MouseEvent = {
