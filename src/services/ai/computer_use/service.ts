@@ -225,25 +225,8 @@ export class ComputerUseService {
 
   handleMouseAction = async (action: any, scaleFactor: number) => {
     const isDesktop = this.params.isDesktop
-    // console.log('handleMouseAction:>> action::', action)
     console.log('#220 isDesktop:>> ', isDesktop)
     console.log('scaleFactor:>> ', scaleFactor)
-
-    // const originalCoords =
-    //   isWindows() && !isDesktop
-    //     ? {
-    //         x: Math.round(action.x / scaleFactor / window.devicePixelRatio),
-    //         y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
-    //       }
-    //     : {
-    //         x: Math.round(action.x / scaleFactor),
-    //         y: Math.round(action.y / scaleFactor)
-
-    // Scale coordinates back to original size
-    // const originalCoords =  {
-    //   x: Math.round(action.x / scaleFactor / window.devicePixelRatio),
-    //   y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
-    // }
 
     const originalCoords = unscaleCoord(
       action,
