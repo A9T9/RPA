@@ -1,7 +1,7 @@
 import { posix, win32 } from '../../../../node_modules/path'
+import { isWindows } from '../../ts_utils'
 
-const isWindows = /windows/i.test(self.navigator.userAgent)
-const path = isWindows ? win32 : posix
+const path = isWindows() ? win32 : posix
 
 export default path
 

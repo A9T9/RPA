@@ -6,6 +6,7 @@ import { fromJSONString, toJSONString } from '@/common/convert_utils'
 import { isFirefox } from '@/common/dom_utils'
 import { getPlayer, Player } from '@/common/player'
 import { delayMs, setIn } from '@/common/utils'
+import { isMac } from '@/common/ts_utils'
 import { updateState } from '@/ext/common/global_state'
 import { getPlayTab } from '@/ext/common/tab'
 import { isWebTab, pickBridgeTab } from '@/common/tab_utils'
@@ -2769,7 +2770,7 @@ export class MacroAgentTools {
         // did this search run on the weaker cross-platform engine?
         // Explicitly asked, or defaulted to it (browser scope only — desktop
         // reads auto-upgrade to the OS reader when no engine is requested)
-        const osLocalOcrName = /mac/i.test(window.navigator.userAgent) ? 'builtin_mac' : 'builtin_win'
+        const osLocalOcrName = isMac() ?'builtin_mac' : 'builtin_win'
         const configuredBuiltin = Number((store.getState().config as any).ocrEngine) === 98 || !(store.getState().config as any).ocrEngine
         const ranOnBuiltin =
           /^(98|javascript|builtin)$/i.test(String(entry.engine || '')) ||

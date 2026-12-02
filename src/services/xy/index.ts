@@ -1,5 +1,5 @@
 import { MethodTypeInvocationNames } from './constants'
-import { singletonGetter, snakeToCamel } from '../../common/ts_utils'
+import { isWindows, singletonGetter, snakeToCamel } from '../../common/ts_utils'
 import { NativeMessagingHost } from '../native_host'
 import { XMODULE2_HOST_NAME } from '../xmodules2/native'
 import { getFocusedWindowSize, WindowSize } from '../../common/resize_window'
@@ -119,8 +119,7 @@ const makeXYAPI = (nativeHost: NativeMessagingHost): NativeXYAPI => {
     // (macOS points, classic host, no browser window) → callers keep the
     // old one-factor math.
     getDesktopAnchor: (pageMetrics?: { dpr: number, zoom: number, availLeft: number, availTop: number, screenWidth: number, screenHeight: number }): Promise<{ dipX: number, dipY: number, physX: number, physY: number, physW?: number, physH?: number, dpr: number, why?: string } | null> => {
-      const isWin = /windows/i.test(window.navigator.userAgent)
-      if (!isWin) return Promise.resolve(null)
+      if (!isWindows()) return Promise.resolve(null)
       // a `why` (and no dipX) instead of bare null: the trace line prints it,
       // so a silently-degraded run says WHICH leg of the anchor failed
       const failed = (why: string) => ({ why } as any)
