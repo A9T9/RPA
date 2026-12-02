@@ -15,7 +15,7 @@ import {
   WordPosition
 } from './types'
 import { withTimeout, dataURItoBlob } from '../../common/utils';
-import { or, retry, safeUpdateIn } from '../../common/ts_utils'
+import { isMac, or, retry, safeUpdateIn } from '../../common/ts_utils'
 import { Point, Rect, Size } from '../../common/types'
 import { getNativeFileSystemAPI } from '../filesystem'
 import { getXModule2API } from '../xmodules2/native'
@@ -70,6 +70,14 @@ const OCR_LANGUAGE_TAGS: Record<string, string> = {
 // uses its default (user-profile languages / ocrs' Latin models).
 export const ocrLanguageTag = (code?: string): string | undefined =>
   OCR_LANGUAGE_TAGS[String(code || '').toLowerCase()]
+
+/**
+ * Return the engine name of the OS OCR reader that engine number 99 selects:
+ * 'builtin_mac' (Apple Vision) on macOS, else 'builtin_win'
+ * (Windows.Media.Ocr; on Linux both local ids run the cross-platform engine).
+ */
+export const osLocalOcrEngineName = (): 'builtin_mac' | 'builtin_win' =>
+  isMac() ? 'builtin_mac' : 'builtin_win'
 
 // Which OCR.space language codes the local OS OCR can read right now, from
 // the host's ocr_language_list (BCP-47 tags, e.g. Windows: the languages

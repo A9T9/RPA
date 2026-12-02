@@ -40,7 +40,7 @@ import { getMacroMonitor } from '@/services/player/monitor/macro_monitor'
 import { hasUnsavedMacro } from '@/recomputed'
 import { store } from '@/redux'
 import { searchVision } from '@/search_vision'
-import { ocrLanguageTag, ocrMatchRect, searchTextInOCRResponse } from '@/services/ocr'
+import { ocrLanguageTag, ocrMatchRect, osLocalOcrEngineName, searchTextInOCRResponse } from '@/services/ocr'
 import { OcrHighlightType } from '@/services/ocr/types'
 import { delayMs, setIn, dataURItoBlob, ensureExtName, cloneSerializableLocalStorage } from '@/common/utils'
 import { subImage } from '@/common/dom_utils'
@@ -4715,8 +4715,7 @@ const OCR_ENGINE_NAMES = {
   ocrspace_engine3:  3
 }
 // the name shown when a caller sends a bare number: the OS-appropriate one
-const OS_LOCAL_OCR_NAME = isMacOS() ? 'builtin_mac' : 'builtin_win'
-const OCR_ENGINE_BY_NUMBER = { 98: 'builtin', 99: OS_LOCAL_OCR_NAME, 90: 'aiprovider', 1: 'ocrspace_engine1', 2: 'ocrspace_engine2', 3: 'ocrspace_engine3' }
+const OCR_ENGINE_BY_NUMBER = { 98: 'builtin', 99: osLocalOcrEngineName(), 90: 'aiprovider', 1: 'ocrspace_engine1', 2: 'ocrspace_engine2', 3: 'ocrspace_engine3' }
 const OCR_ENGINE_LIST = Object.keys(OCR_ENGINE_NAMES).filter(n => n !== 'javascript' && n !== 'xmodule').map(n => `'${n}'`).join(', ')
 
 // undefined when the caller passed nothing — the difference between "no engine
@@ -4895,7 +4894,7 @@ function parsedResultsToText (response) {
 function ocrSpaceUpgradeNote () {
   const cfg = store.getState().config || {}
   if ([1, 2, 3].includes(cfg.ocrEngine)) return '' // already reading with OCR.Space
-  const osLocalOcr = `{engine: '${OS_LOCAL_OCR_NAME}'}`
+  const osLocalOcr = `{engine: '${osLocalOcrEngineName()}'}`
   const xmoduleHint = cfg.ocrEngine == 99
     ? ''
     : ` If the Desktop Automation XModule is installed, retry with ${osLocalOcr} (the OS reader) — it reads native UI and screenshots far better than the cross-platform 'builtin' engine.`
