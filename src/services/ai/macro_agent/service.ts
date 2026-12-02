@@ -129,7 +129,7 @@ export interface AgentHistory {
 
 export interface MacroAgentServiceParams {
   logMessage: MacroAgentToolsParams['logMessage']
-  shouldStop: () => boolean
+  shouldStop: MacroAgentToolsParams['shouldStop']
   captureScreenShotFunction: MacroAgentToolsParams['captureScreenShotFunction']
 }
 
