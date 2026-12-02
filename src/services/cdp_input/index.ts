@@ -3,7 +3,7 @@ import Ext from '@/common/web_extension'
 import { withDebugger } from '@/common/debugger'
 import { MouseButton, MouseEventType, MouseEvent, getNativeXYAPI } from '@/services/xy'
 import { findBeaconRect } from '@/services/xy/beacon'
-import { isMac } from '@/common/ts_utils'
+import { isMac, primaryModifier } from '@/common/ts_utils'
 
 // Dispatches trusted mouse input to a tab via the Chrome DevTools Protocol
 // (chrome.debugger + Input.dispatchMouseEvent) — same primitives Puppeteer and
@@ -258,7 +258,7 @@ const heldModifiers = (tabId: number): number =>
 if (Ext.tabs && Ext.tabs.onRemoved) Ext.tabs.onRemoved.addListener((id: number) => { heldKeys.delete(id); keyboardFocusTabs.delete(id) })
 
 const heldKeyDefinition = (raw: string): HeldKey => {
-  const key = raw === 'ControlOrMeta' ? (isMac() ? 'Meta' : 'Control') : raw
+  const key = raw === 'ControlOrMeta' ? primaryModifier().key : raw
   for (const mod of Object.values(MODIFIER_KEYS)) {
     if (key === mod.name || key === mod.code || key === mod.name + 'Right') {
       return {key:mod.name, code:key.endsWith('Right') ? mod.name+'Right' : mod.code,
