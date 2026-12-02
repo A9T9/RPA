@@ -122,6 +122,11 @@ export const compose = (...args: Function[]) => {
   }, (x: any) => x, args)
 }
 
+// Report whether a value is a member of a readonly tuple, narrowing it to the tuple's member type
+export function isTupleMember<T extends readonly unknown[]> (tuple: T, value: unknown): value is T[number] {
+  return tuple.some((member) => member === value)
+}
+
 export const map = partial((fn: Function, list: any[]) => {
   const result = []
 
