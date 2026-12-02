@@ -19,6 +19,7 @@ import {
   compose,
   flatten,
   id,
+  isLinux,
   isMac,
   milliSecondsToStringInSecond,
   parseBoolLike,
@@ -1699,7 +1700,7 @@ const runXMouseKeyboardCommand = (command: any) => {
                           // real position, a constant offset on every shot.
                           // The beacon measurement is absolute; override when
                           // it succeeds. No-op when the beacon cannot be seen.
-                          if (/linux/i.test(window.navigator.userAgent)) {
+                          if (isLinux()) {
                             try {
                               const globalState2 = await getState()
                               const beaconOrigin = await measureViewportOriginViaBeacon(globalState2.tabIds.toPlay)
