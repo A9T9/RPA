@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { reportUsage } from '@/services/usage'
+import { AnthropicToolOutcome, buildAnthropicToolResultContent } from '@/services/ai/anthropic'
 import type { AIProviderConfig } from '../computer_use/service'
 import type { MacroAgentToolResult } from './tools'
 import { backfillMissingToolResultsAnthropic, pruneOldImages, trimHistoryToBudget } from './macro_agent_history'
@@ -104,8 +105,7 @@ export const runAnthropic = async (turn: ProviderTurn, providerConfig: AIProvide
     const toolUses = response.content.filter((b: any) => b.type === 'tool_use')
     if (!toolUses.length) return
 
-    const toolResults: any[] = []
-    const errorScreenBlocks: any[] = []
+    const outcomes: AnthropicToolOutcome[] = []
     for (const toolUse of toolUses as any[]) {
       if (turn.orphaned()) return
       // Stop pressed mid-turn: the assistant message with its tool_use
@@ -113,21 +113,17 @@ export const runAnthropic = async (turn: ProviderTurn, providerConfig: AIProvide
       // answer — an unanswered tool_use poisons the chat permanently
       // (see backfillMissingToolResults for the OpenAI-side twin).
       if (turn.params.shouldStop()) {
-        toolResults.push({
-          type: 'tool_result',
-          tool_use_id: toolUse.id,
-          content: [{ type: 'text', text: 'Stopped by the user before this tool ran.' }]
-        })
+        outcomes.push({ toolUseId: toolUse.id, toolName: toolUse.name, text: 'Stopped by the user before this tool ran.' })
         continue
       }
 
       if (truncated && (!toolUse.input || !Object.keys(toolUse.input).length)) {
         turn.params.logMessage(`${toolUse.name} — arrived empty: the response was cut off at the output-token limit`, 'ai', 'action')
-        toolResults.push({
-          type: 'tool_result',
-          tool_use_id: toolUse.id,
-          content: [{ type: 'text', text: 'This tool call arrived EMPTY — your response hit the output-token limit before the arguments finished, so nothing was executed. Resend the call once; if it truncates again, the payload is too large for one response — send a shorter script (trim comments) or split the change into smaller edits.' }],
-          is_error: true
+        outcomes.push({
+          toolUseId: toolUse.id,
+          toolName: toolUse.name,
+          text: 'This tool call arrived EMPTY — your response hit the output-token limit before the arguments finished, so nothing was executed. Resend the call once; if it truncates again, the payload is too large for one response — send a shorter script (trim comments) or split the change into smaller edits.',
+          isError: true
         })
         continue
       }
@@ -137,33 +133,17 @@ export const runAnthropic = async (turn: ProviderTurn, providerConfig: AIProvide
       const result: MacroAgentToolResult = await turn.tools.execute(toolUse.name, toolUse.input)
       if (turn.orphaned()) return
 
-      const content: any[] = [{ type: 'text', text: result.text }]
-      if (result.base64Image) {
-        const image = {
-          type: 'image',
-          source: { type: 'base64', media_type: 'image/png', data: result.base64Image }
-        }
-
-        // Anthropic refuses a tool_result marked is_error that holds any
-        // non-text block, so a failed tool's screenshot follows the tool
-        // results in the same user message, captioned with its call;
-        // isError is true for a failure and false or absent for success.
-        if (result.isError === true) {
-          errorScreenBlocks.push({ type: 'text', text: `Screen after the failed ${toolUse.name} call:` }, image)
-        } else {
-          content.push(image)
-        }
-      }
-
-      toolResults.push({
-        type: 'tool_result',
-        tool_use_id: toolUse.id,
-        content,
-        is_error: !!result.isError
+      // isError is true for a failure and false or absent for success.
+      outcomes.push({
+        toolUseId: toolUse.id,
+        toolName: toolUse.name,
+        text: result.text,
+        base64Image: result.base64Image,
+        isError: result.isError === true
       })
     }
 
-    turn.messages.push({ role: 'user', content: [...toolResults, ...errorScreenBlocks] })
+    turn.messages.push({ role: 'user', content: buildAnthropicToolResultContent(outcomes) })
   }
 
   turn.params.logMessage('E501: AI stopped after 50 loops. Send a follow-up request to continue, or split the task into smaller steps.', 'ai')

@@ -1,4 +1,5 @@
 import type { MacroAgentServiceParams } from './service'
+import { buildAnthropicToolResultContent } from '@/services/ai/anthropic'
 
 // A tool call whose result never got pushed poisons the history PERMANENTLY:
 // MacroAgentService.messages survives the turn (only createNewChat clears it), and the
@@ -174,11 +175,13 @@ export const backfillMissingToolResultsAnthropic = (messages: any[]): void => {
     const missing = uses.filter((u: any) => !answered.has(u.id))
     if (!missing.length) continue
 
-    const stubs = missing.map((u: any) => ({
-      type: 'tool_result',
-      tool_use_id: u.id,
-      content: [{ type: 'text', text: 'The previous turn ended before this tool ran, so there is no result. Call it again if you still need it.' }]
-    }))
+    const stubs = buildAnthropicToolResultContent(
+      missing.map((u: any) => ({
+        toolUseId: u.id,
+        toolName: u.name,
+        text: 'The previous turn ended before this tool ran, so there is no result. Call it again if you still need it.'
+      }))
+    )
     if (nextIsResults) {
       // every tool_use must be answered in that SAME user message
       next.content = [...stubs, ...next.content]
