@@ -312,8 +312,9 @@ export class ComputerUseService {
             value: '#doubleclick'
           })
         default:
-          console.log('handleMouseAction:>> unknown command:>> ', command)
-          return Promise.resolve()
+          throw new Error(
+            `aiComputerUse mouse command '${command}' has no handler; expected one of ${Object.keys(MOUSE_ACTION_LABELS).join(', ')}`
+          )
       }
     }
 
@@ -367,8 +368,7 @@ export class ComputerUseService {
             target: action.value
           })
         default:
-          console.error('executeKeyboardCommand:>> unknown command:>> ', action.type)
-          return Promise.resolve()
+          throw new Error(`aiComputerUse keyboard action type '${action.type}' has no handler; expected keyboard or text`)
       }
     }
 
