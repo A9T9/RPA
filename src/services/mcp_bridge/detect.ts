@@ -1,9 +1,13 @@
+// Firefox add-on ID of the release build, injected by DefinePlugin in
+// webpack.prod.config.js.
+declare const FIREFOX_ADDON_ID: string
+
 // Dev/test browser detection (user decision 2026-08-16): the MCP pairing
 // token is waived in browsers used for development — 'development'
 // installType means an unpacked/temporarily-loaded extension (Chrome for
 // Testing rigs, web-ext, chrome://extensions load-unpacked), and a Firefox
 // version with a 'b' suffix is Developer Edition / Beta. Regular store
-// installs in end-user browsers keep requiring the token. Used by the
+// or signed installs in end-user browsers keep requiring the token. Used by the
 // bridge client (hello flag), the settings UI (explains the waiver) and
 // bg.js's reopen-after-reload probe.
 //
@@ -22,12 +26,12 @@ export function isDevTestBrowser (): Promise<boolean> {
     try {
       const rt: any = chrome.runtime as any
       if (typeof rt.getBrowserInfo !== 'function') return resolve(false) // not Firefox
-      // On Firefox the STORE build carries the fixed id kantu@a9t9.com; any
-      // other id is a developer build (the dist_ff gecko id, a temporary
-      // add-on, a policy-installed dev xpi). Channel sniffing is not
+      // On Firefox the release build carries the fixed id FIREFOX_ADDON_ID;
+      // any other id is a developer build (a build declaring another id, a
+      // policy-installed dev xpi). Channel sniffing is not
       // reliable — Developer Edition's application.ini reports a plain
       // version — but the id is deterministic.
-      resolve(chrome.runtime.id !== 'kantu@a9t9.com')
+      resolve(chrome.runtime.id !== FIREFOX_ADDON_ID)
     } catch (e) { resolve(false) }
   })
   return Promise.all([byInstallType, byFirefoxDevBuild]).then(([a, b]) => a || b)
