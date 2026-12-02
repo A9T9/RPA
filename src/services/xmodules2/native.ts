@@ -54,11 +54,6 @@ export type HostConnectDiagnosis = { title: string; detail: string }
 // diagnosis, so UI can show advice instead of the bare message.
 export type HostConnectError = Error & { connectError?: string; diagnosis?: HostConnectDiagnosis }
 
-export function currentOsKey (): 'win' | 'mac' | 'linux' {
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
-  return /windows/i.test(ua) ? 'win' : /mac/i.test(ua) ? 'mac' : 'linux'
-}
-
 // The diagnosis attached to an error by the connect path, or null when the
 // error is something else (rootDir missing, folder not writable ...).
 export function hostConnectDiagnosisOf (e: any): HostConnectDiagnosis | null {

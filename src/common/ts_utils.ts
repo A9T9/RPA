@@ -1,6 +1,14 @@
 import { Tree, Size, Rect, Point, Quadrant } from './types'
 import log from './log'
 
+// Desktop OS families the native host and the macro !OS variable distinguish
+export type DesktopOs = 'windows' | 'mac' | 'linux'
+
+// Short OS keys of the native-host download links and connect diagnoses
+export type DesktopOsKey = 'win' | 'mac' | 'linux'
+
+const DESKTOP_OS_KEYS: Record<DesktopOs, DesktopOsKey> = { windows: 'win', mac: 'mac', linux: 'linux' }
+
 export type AnyFunc = (...argss: any[]) => any
 export type SingletonFactory<FuncT extends AnyFunc> = (...args: Parameters<FuncT> | []) => ReturnType<FuncT>
 
@@ -1159,19 +1167,46 @@ export function repeatStr (n: number, str: string): string {
   return s
 }
 
+// Read the global navigator so the background service worker, which has no
+// window, can call the OS detectors too.
 export function isMac (): boolean {
-  const userAgent = window.navigator.userAgent
+  const userAgent = navigator.userAgent
   return !!/macintosh/i.test(userAgent) || (/mac os x/i.test(userAgent) && !/like mac os x/i.test(userAgent))
 }
 
 export function isWindows (): boolean {
-  const userAgent = window.navigator.userAgent
+  const userAgent = navigator.userAgent
   return !!/windows/i.test(userAgent)
 }
 
 export function isLinux (): boolean {
-  const userAgent = window.navigator.userAgent
+  const userAgent = navigator.userAgent
   return /linux/i.test(userAgent) && !/android/i.test(userAgent)
+}
+
+/**
+ * Name the desktop OS family the native host distinguishes.
+ * @returns 'windows' or 'mac' on those systems; 'linux' on every other platform
+ */
+export function currentDesktopOs (): DesktopOs {
+  let os: DesktopOs
+  if (isWindows()) {
+    os = 'windows'
+  } else if (isMac()) {
+    os = 'mac'
+  } else {
+    // Linux, ChromeOS, and every other platform take the Linux host
+    os = 'linux'
+  }
+  return os
+}
+
+/**
+ * Name the current desktop OS by its native-host download and diagnosis key.
+ * @returns 'win', 'mac', or 'linux'
+ */
+export function currentOsKey (): DesktopOsKey {
+  return DESKTOP_OS_KEYS[currentDesktopOs()]
 }
 
 export function resolvePath (path: any, basePath: string, relativePath: string): string {

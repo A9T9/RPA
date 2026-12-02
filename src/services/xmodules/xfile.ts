@@ -1,8 +1,8 @@
 import { XModule, XModuleTypes } from './common'
 import { getNativeFileSystemAPI, SpecialFolder, NativeFileAPI } from '../filesystem'
-import { singletonGetter } from '../../common/ts_utils'
+import { currentOsKey, singletonGetter } from '../../common/ts_utils'
 import path from '../../common/lib/path'
-import { diagnoseHostConnectError, currentOsKey, HostConnectError } from '../xmodules2/native'
+import { diagnoseHostConnectError, HostConnectError } from '../xmodules2/native'
 
 export class XFile extends XModule<NativeFileAPI> {
   getName (): string {

@@ -18,7 +18,7 @@ import { probeXModules2, xmodules2Active, getXModuleVersion, xmoduleVersionOutda
 import { searchImageInExtension as searchV2 } from '@/services/vision2/adaptor'
 import { getXFile } from '@/services/xmodules/xfile'
 import { Input } from 'antd'
-import { isLinux, isMac } from '@/common/ts_utils'
+import { currentOsKey, isLinux, isMac } from '@/common/ts_utils'
 import { State } from '@/reducers/state'
 import Ext from '@/common/web_extension'
 import HardDriveHint from './hard_drive_hint'
@@ -48,8 +48,7 @@ export function selfTestReportText (s: SelfTestSummary): string {
   return [head, s.environment, ...lines, 'Checked ' + s.startedAt].join('\n')
 }
 
-const OS_KEY = /windows/i.test(navigator.userAgent) ? 'win' : /mac/i.test(navigator.userAgent) ? 'mac' : 'linux'
-const OS_LABEL = OS_KEY === 'win' ? 'Windows' : OS_KEY === 'mac' ? 'macOS' : 'Linux'
+const OS_LABEL = currentOsKey() === 'win' ? 'Windows' : currentOsKey() === 'mac' ? 'macOS' : 'Linux'
 
 interface Props {
   config: { [key: string]: any }
@@ -182,7 +181,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
     const summary = (status: 'running' | 'done'): SelfTestSummary => ({
       status, startedAt, finishedAt: status === 'done' ? new Date().toISOString() : null,
       allOk: results.every(r => r.ok), problems: results.filter(r => !r.ok).map(r => r.label + ': ' + r.title), results,
-      environment: 'Ui.Vision ' + Ext.runtime.getManifest().version + ', ' + browser + ', ' + OS_KEY + ', host ' + (this.state.hostVersion || getXModuleVersion() || 'not connected') + ', devicePixelRatio ' + window.devicePixelRatio
+      environment: 'Ui.Vision ' + Ext.runtime.getManifest().version + ', ' + browser + ', ' + currentOsKey() + ', host ' + (this.state.hostVersion || getXModuleVersion() || 'not connected') + ', devicePixelRatio ' + window.devicePixelRatio
     })
     const publish = async (status: 'running' | 'done') => {
       const s = summary(status)
@@ -379,15 +378,15 @@ class XModules2Tab extends React.Component<Props, OwnState> {
   // (field report 2026-08-27: a Mac with a working host got told the frame
   // "needs the Windows native host").
   showActiveScreen = () => {
-    if (OS_KEY === 'linux') {
+    if (currentOsKey() === 'linux') {
       message.info('The display frame is not available on Linux yet — desktop automation captures the display the browser window is on.')
       return
     }
 
-    const pHint = OS_KEY === 'win' ? getDesktopCaptureHint() : Promise.resolve(null)
+    const pHint = currentOsKey() === 'win' ? getDesktopCaptureHint() : Promise.resolve(null)
     pHint
       .then(hint => {
-        if (OS_KEY === 'win' && !hint) {
+        if (currentOsKey() === 'win' && !hint) {
           message.info('No active display to show — is the Desktop Automation host connected? (Run all self-tests above.)')
           return
         }
@@ -596,7 +595,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
         // NativeMessagingHost.disconnect) distinguishes not-installed from
         // policy-blocked, allowlist-mismatched and won't-start installs —
         // each needs different advice.
-        const diag = diagnoseHostConnectError(String((e && e.message) || e), OS_KEY)
+        const diag = diagnoseHostConnectError(String((e && e.message) || e), currentOsKey())
         this.setState({
           hostTest: { ok: false, title: diag.title, detail: diag.detail },
           hostTesting: false
@@ -845,7 +844,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
               may fail or misbehave until it is updated.
             </div>
             <a
-              href={goUivUrl(`https://go.ui.vision/?help=desktop_${OS_KEY}`)}
+              href={goUivUrl(`https://go.ui.vision/?help=desktop_${currentOsKey()}`)}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -870,7 +869,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
             <>
               <span style={{ color: '#cf1322' }}>Not installed</span>{' — '}
               <a
-                href={goUivUrl(`https://go.ui.vision/?help=desktop_${OS_KEY}`)}
+                href={goUivUrl(`https://go.ui.vision/?help=desktop_${currentOsKey()}`)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
