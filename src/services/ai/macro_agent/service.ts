@@ -2,7 +2,7 @@ import { store } from '@/redux'
 import csIpc from '@/common/ipc/ipc_cs'
 import { toJSONString } from '@/common/convert_utils'
 import { isFirefox } from '@/common/dom_utils'
-import { isMac, isWindows } from '@/common/ts_utils'
+import { currentDesktopOsName, isMac } from '@/common/ts_utils'
 import { STARTER_SCRIPT } from '@/config/preinstall_js_scripts'
 import { delayMs } from '@/common/utils'
 import { getXModule2API } from '@/services/xmodules2/native'
@@ -100,8 +100,7 @@ const getSystemPrompt = (xmoduleStatus: string, localOcrAvailable: boolean): str
   // CONTRACT: the proxy parses the Environment line below for per-install
   // metrics (browser/OS/XModule) — see HANDOVER-env-logging.md in the
   // uivision-ai-proxy repo before rewording anything up to "OCR:".
-  const osName = isWindows() ? 'Windows' : isMac() ? 'macOS' : 'Linux'
-  return `${prompt}${jsFirstNote}\n\nEnvironment: the extension is running in ${isFirefox() ? 'Firefox' : 'a Chromium-based browser (Chrome/Edge)'} on ${osName}. RealUser Simulation XModule (needed for uiv.desktop.* and the classic X commands): ${xmoduleStatus}. OCR: ${ocrNote}.`
+  return `${prompt}${jsFirstNote}\n\nEnvironment: the extension is running in ${isFirefox() ? 'Firefox' : 'a Chromium-based browser (Chrome/Edge)'} on ${currentDesktopOsName()}. RealUser Simulation XModule (needed for uiv.desktop.* and the classic X commands): ${xmoduleStatus}. OCR: ${ocrNote}.`
 }
 
 // uiv.desktop.* (and the classic X command family) needs the Desktop
