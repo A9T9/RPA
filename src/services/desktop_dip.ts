@@ -22,6 +22,7 @@ import { getNativeXYAPI } from './xy'
 import { getXModule2API } from './xmodules2/native'
 import csIpc from '../common/ipc/ipc_cs'
 import { Point } from '../common/types'
+import { isWindows } from '../common/ts_utils'
 
 export type DesktopDipAnchor = {
   dipX: number
@@ -165,7 +166,7 @@ export const getDesktopCaptureHint = (): Promise<DisplayHintRect | null> => {
   // unchanged (their anchor is null anyway, and get_display_list units
   // differ: points on macOS, physical px on Windows — the space the host
   // compares hints in).
-  if (!/windows/i.test(window.navigator.userAgent)) return Promise.resolve(null)
+  if (!isWindows()) return Promise.resolve(null)
   if (hintCache && Date.now() - hintCache.at < HINT_CACHE_MS) {
     return Promise.resolve(hintCache.value)
   }
