@@ -18,7 +18,7 @@ import { probeXModules2, xmodules2Active, getXModuleVersion, xmoduleVersionOutda
 import { searchImageInExtension as searchV2 } from '@/services/vision2/adaptor'
 import { getXFile } from '@/services/xmodules/xfile'
 import { Input } from 'antd'
-import { currentOsKey, isLinux, isMac } from '@/common/ts_utils'
+import { currentDesktopOsName, currentOsKey, isLinux, isMac } from '@/common/ts_utils'
 import { State } from '@/reducers/state'
 import Ext from '@/common/web_extension'
 import HardDriveHint from './hard_drive_hint'
@@ -47,8 +47,6 @@ export function selfTestReportText (s: SelfTestSummary): string {
   const lines = s.results.map((r, i) => (i + 1) + '. ' + (r.ok ? '✓ ' : '✗ ') + r.label + ' - ' + r.title + (r.detail ? ': ' + r.detail : ''))
   return [head, s.environment, ...lines, 'Checked ' + s.startedAt].join('\n')
 }
-
-const OS_LABEL = currentOsKey() === 'win' ? 'Windows' : currentOsKey() === 'mac' ? 'macOS' : 'Linux'
 
 interface Props {
   config: { [key: string]: any }
@@ -848,7 +846,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
               target="_blank"
               rel="noopener noreferrer"
             >
-              <b>Download the latest Desktop Automation module for {OS_LABEL}</b>
+              <b>Download the latest Desktop Automation module for {currentDesktopOsName()}</b>
             </a>
           </div>
         ) : null}
@@ -873,7 +871,7 @@ class XModules2Tab extends React.Component<Props, OwnState> {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                download the Desktop Automation module for {OS_LABEL}
+                download the Desktop Automation module for {currentDesktopOsName()}
               </a>
             </>
           ) : 'checking…'}

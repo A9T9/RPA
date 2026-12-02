@@ -8,7 +8,7 @@ import { Actions as simpleActions } from '@/actions/simple_actions'
 import { renderLogType } from '@/common/macro_log'
 import { openSettings } from '@/ext/common/tab'
 import { goUivUrl } from '@/common/uiv_link'
-import { currentOsKey } from '@/common/ts_utils'
+import { currentDesktopOsName, currentOsKey } from '@/common/ts_utils'
 
 // The log list itself, extracted from the former Logs tab so the same view
 // can render in two places: the Data tab (full height) and the collapsible
@@ -130,7 +130,6 @@ class LogList extends React.Component {
       // the raw connect error ("Specified native messaging host not found")
       // explains nothing.
       if (/(XModule|xFile) is not installed yet|Specified native messaging host not found|native messaging host/i.test(log.text)) {
-        const osName = { win: 'Windows', mac: 'macOS', linux: 'Linux' }[currentOsKey()]
         return (
           <span>
             <span>{log.text}</span>
@@ -143,7 +142,7 @@ class LogList extends React.Component {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Download for {osName}
+                Download for {currentDesktopOsName()}
               </a>
               {' · '}
               <a

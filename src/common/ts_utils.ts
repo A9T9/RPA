@@ -9,6 +9,9 @@ export type DesktopOsKey = 'win' | 'mac' | 'linux'
 
 const DESKTOP_OS_KEYS: Record<DesktopOs, DesktopOsKey> = { windows: 'win', mac: 'mac', linux: 'linux' }
 
+// Display names of the desktop OS families in user-facing messages and model prompts
+const DESKTOP_OS_NAMES: Record<DesktopOs, string> = { windows: 'Windows', mac: 'macOS', linux: 'Linux' }
+
 export type AnyFunc = (...argss: any[]) => any
 export type SingletonFactory<FuncT extends AnyFunc> = (...args: Parameters<FuncT> | []) => ReturnType<FuncT>
 
@@ -1207,6 +1210,14 @@ export function currentDesktopOs (): DesktopOs {
  */
 export function currentOsKey (): DesktopOsKey {
   return DESKTOP_OS_KEYS[currentDesktopOs()]
+}
+
+/**
+ * Name the current desktop OS family as user-facing messages and model prompts display it.
+ * @returns 'Windows', 'macOS', or 'Linux'
+ */
+export function currentDesktopOsName (): string {
+  return DESKTOP_OS_NAMES[currentDesktopOs()]
 }
 
 export function resolvePath (path: any, basePath: string, relativePath: string): string {
