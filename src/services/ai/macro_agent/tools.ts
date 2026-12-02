@@ -23,7 +23,9 @@ import { isXModuleOcrAvailable } from '@/modules/ocr'
 // engine since 10.0.151; green/pink requests hard-fail with E347).
 import { searchImageInExtensionRouted as searchImageInExtension } from '@/services/vision2/router'
 import ComputerUse from '../computer_use/computer_use'
-import { scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
+import { Coord, scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
+import { desktopCaptureDisplayOrigin } from '@/modules/helper'
+import { getDesktopCaptureHint } from '@/services/desktop_dip'
 import { ComputerUseMessageType } from '../computer_use/model'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
@@ -2452,7 +2454,10 @@ export class MacroAgentTools {
     const raw = this.toRawRect({ x, y, w: 1, h: 1 })
     const desktop = !!this.lastShot.desktop
     const scale = this.captureScale(desktop, this.lastShot.width) || 1
-    const { x: px, y: py } = unscaleCoord(raw, scale)
+    const displayPoint = unscaleCoord(raw, scale)
+    const origin = await this.captureOrigin(desktop)
+    const px = displayPoint.x + origin.x
+    const py = displayPoint.y + origin.y
     const where = desktop ? `screen point ${px},${py} (logical px)` : `viewport point ${px},${py} (CSS px)`
     // the run log names the CALLER, not just the tool: "mcp:click_at completed"
     // next to "Executing: uiv.desktop.mouse.click" tells a tool call from a uiv
@@ -2675,6 +2680,12 @@ export class MacroAgentTools {
       const dpr = tabDpr || window.devicePixelRatio || 1
       const toRaw = (v: number) => Math.round(v * (desktop ? screenScale : dpr))
 
+      // desktop trail points are global screen points: subtract the captured
+      // display's origin from a position before scaling it into the capture
+      const origin = await this.captureOrigin(desktop)
+      const toRawX = (x: number) => toRaw(x - origin.x)
+      const toRawY = (y: number) => toRaw(y - origin.y)
+
       // ---- OCR layer FIRST, so click arrows stay on top of the word boxes.
       // Desktop-scope OCR matches share the CLICK coordinate space: the
       // finder pipeline divides desktop capture results by the display scale
@@ -2706,15 +2717,15 @@ export class MacroAgentTools {
         const ocrMatchLines: string[] = []
         for (const m of entry.matches || []) {
           ocrNumber++
-          const rx = ocrToRaw(m.rect.left)
-          const ry = ocrToRaw(m.rect.top)
+          const rx = toRawX(m.rect.left)
+          const ry = toRawY(m.rect.top)
           const rw = Math.max(4, ocrToRaw(m.rect.width))
           const rh = Math.max(4, ocrToRaw(m.rect.height))
           // white-backed red box, same contrast trick as the arrows
           this.drawRectOutline(image, rx - 2, ry - 2, rw + 4, rh + 4, 0xffffffff)
           this.drawRectOutline(image, rx, ry, rw, rh, 0xff2020ff)
           this.drawNumberLabel(image, rx, Math.max(0, ry - 20), ocrNumber)
-          if (!firstOcrPt) firstOcrPt = { x: ocrToRaw(m.x), y: ocrToRaw(m.y) }
+          if (!firstOcrPt) firstOcrPt = { x: toRawX(m.x), y: toRawY(m.y) }
           // the legend line the number on the picture resolves to — exact
           // coordinates in the macro's own space, so the model acts on the
           // legend and never estimates pixels off the picture
@@ -2784,14 +2795,14 @@ export class MacroAgentTools {
       let areaCount = 0
       for (const entry of imageEntries) {
         if (!entry.area) continue
-        this.drawRectOutline(image, toRaw(entry.area.left) - 2, toRaw(entry.area.top) - 2, toRaw(entry.area.width) + 4, toRaw(entry.area.height) + 4, 0xffffffff)
-        this.drawRectOutline(image, toRaw(entry.area.left), toRaw(entry.area.top), toRaw(entry.area.width), toRaw(entry.area.height), BLUE)
+        this.drawRectOutline(image, toRawX(entry.area.left) - 2, toRawY(entry.area.top) - 2, toRaw(entry.area.width) + 4, toRaw(entry.area.height) + 4, 0xffffffff)
+        this.drawRectOutline(image, toRawX(entry.area.left), toRawY(entry.area.top), toRaw(entry.area.width), toRaw(entry.area.height), BLUE)
         areaCount++
       }
       for (const entry of ocrEntries) {
         if (!entry.area) continue
-        this.drawRectOutline(image, ocrToRaw(entry.area.left) - 2, ocrToRaw(entry.area.top) - 2, ocrToRaw(entry.area.width) + 4, ocrToRaw(entry.area.height) + 4, 0xffffffff)
-        this.drawRectOutline(image, ocrToRaw(entry.area.left), ocrToRaw(entry.area.top), ocrToRaw(entry.area.width), ocrToRaw(entry.area.height), BLUE)
+        this.drawRectOutline(image, toRawX(entry.area.left) - 2, toRawY(entry.area.top) - 2, ocrToRaw(entry.area.width) + 4, ocrToRaw(entry.area.height) + 4, 0xffffffff)
+        this.drawRectOutline(image, toRawX(entry.area.left), toRawY(entry.area.top), ocrToRaw(entry.area.width), ocrToRaw(entry.area.height), BLUE)
         areaCount++
       }
 
@@ -2803,10 +2814,10 @@ export class MacroAgentTools {
       let offsetCount = 0
       for (const d of derivedPts) {
         if (d.kind !== 'offset') continue
-        const ax = toRaw(d.ax)
-        const ay = toRaw(d.ay)
-        const lx = toRaw(d.x)
-        const ly = toRaw(d.y)
+        const ax = toRawX(d.ax)
+        const ay = toRawY(d.ay)
+        const lx = toRawX(d.x)
+        const ly = toRawY(d.y)
         this.drawLine(image, ax, ay, lx, ly, 2, 0xffffffff)
         this.drawLine(image, ax, ay, lx, ly, 1, GREEN)
         // small filled anchor dot, ring on the landing point
@@ -2837,8 +2848,8 @@ export class MacroAgentTools {
         for (const m of reading) {
           const best = m === bestMatch
           const color = best ? 0xff2020ff : AMBER
-          const rx = toRaw(m.rect.left)
-          const ry = toRaw(m.rect.top)
+          const rx = toRawX(m.rect.left)
+          const ry = toRawY(m.rect.top)
           const rw = Math.max(4, toRaw(m.rect.width))
           const rh = Math.max(4, toRaw(m.rect.height))
           this.drawRectOutline(image, rx - 2, ry - 2, rw + 4, rh + 4, 0xffffffff)
@@ -2846,15 +2857,15 @@ export class MacroAgentTools {
           if (matches.length > 1) this.drawNumberLabel(image, rx, Math.max(0, ry - 20), reading.indexOf(m) + 1, color)
           if (best && matches.length > 1) this.captionAt(image, rx + 20, Math.max(0, ry - 16), 'BEST', 2, 0xff2020ff)
           this.captionAt(image, rx, ry + rh + 2, (m.score || 0).toFixed(2), 1, best ? 0xb01010ff : 0x8a5a00ff)
-          if (!firstImgPt) firstImgPt = { x: toRaw(m.x), y: toRaw(m.y) }
+          if (!firstImgPt) firstImgPt = { x: toRawX(m.x), y: toRawY(m.y) }
           imgMatchLines.push(`#${reading.indexOf(m) + 1}${best ? ' BEST' : ''} at ${Math.round(m.x)},${Math.round(m.y)} (box ${Math.round(m.rect.left)},${Math.round(m.rect.top)} ${Math.round(m.rect.width)}x${Math.round(m.rect.height)}, score ${(m.score || 0).toFixed(2)})`)
         }
         for (const c of entry.candidates || []) {
-          const rx = toRaw(c.rect.left)
-          const ry = toRaw(c.rect.top)
+          const rx = toRawX(c.rect.left)
+          const ry = toRawY(c.rect.top)
           this.drawRectOutline(image, rx, ry, Math.max(4, toRaw(c.rect.width)), Math.max(4, toRaw(c.rect.height)), 0x808080ff)
           this.captionAt(image, rx, ry + Math.max(4, toRaw(c.rect.height)) + 2, (c.score || 0).toFixed(2), 1, 0x555555ff)
-          if (!firstImgPt) firstImgPt = { x: toRaw(c.x), y: toRaw(c.y) }
+          if (!firstImgPt) firstImgPt = { x: toRawX(c.x), y: toRawY(c.y) }
         }
         const n = (entry.matches || []).length
         const nc = (entry.candidates || []).length
@@ -2873,8 +2884,8 @@ export class MacroAgentTools {
       let aiCount = 0
       for (const d of derivedPts) {
         if (d.kind !== 'ai') continue
-        const px = toRaw(d.x)
-        const py = toRaw(d.y)
+        const px = toRawX(d.x)
+        const py = toRawY(d.y)
         this.drawRectOutline(image, px - 12, py - 12, 24, 24, 0xffffffff)
         this.drawRectOutline(image, px - 10, py - 10, 20, 20, PURPLE)
         this.captionAt(image, px + 14, py - 8, 'AI', 2, PURPLE)
@@ -2897,11 +2908,11 @@ export class MacroAgentTools {
         }
         if (path.length < 2 || !/\.up$/.test(path[path.length - 1].label)) continue
         for (let k = 1; k < path.length; k++) {
-          this.drawLine(image, toRaw(path[k - 1].x), toRaw(path[k - 1].y), toRaw(path[k].x), toRaw(path[k].y), 2, 0xffffffff)
-          this.drawLine(image, toRaw(path[k - 1].x), toRaw(path[k - 1].y), toRaw(path[k].x), toRaw(path[k].y), 1, BLUE)
+          this.drawLine(image, toRawX(path[k - 1].x), toRawY(path[k - 1].y), toRawX(path[k].x), toRawY(path[k].y), 2, 0xffffffff)
+          this.drawLine(image, toRawX(path[k - 1].x), toRawY(path[k - 1].y), toRawX(path[k].x), toRawY(path[k].y), 1, BLUE)
         }
-        this.drawRectOutline(image, toRaw(path[0].x) - 6, toRaw(path[0].y) - 6, 12, 12, BLUE)
-        this.blendRect(image, toRaw(path[path.length - 1].x) - 4, toRaw(path[path.length - 1].y) - 4, 9, 9, 40, 100, 220, 1)
+        this.drawRectOutline(image, toRawX(path[0].x) - 6, toRawY(path[0].y) - 6, 12, 12, BLUE)
+        this.blendRect(image, toRawX(path[path.length - 1].x) - 4, toRawY(path[path.length - 1].y) - 4, 9, 9, 40, 100, 220, 1)
         dragCount++
       }
 
@@ -2913,8 +2924,8 @@ export class MacroAgentTools {
       let drawn = 0
       let lastPt: { x: number; y: number } | null = null
       for (const p of arrowPts) {
-        const px = toRaw(p.x)
-        const py = toRaw(p.y)
+        const px = toRawX(p.x)
+        const py = toRawY(p.y)
         if (px < 0 || py < 0 || px >= W || py >= H) continue
         this.drawClickArrow(image, px, py)
         lastPt = { x: px, y: py }
@@ -3558,6 +3569,23 @@ export class MacroAgentTools {
     // panel's is only a fallback for a tab that could not be asked
     if (this.lastShot && !this.lastShot.desktop && this.lastShot.tabDpr) return this.lastShot.tabDpr
     return window.devicePixelRatio || 1
+  }
+
+  /**
+   * Returns the global screen origin of the display a capture shows.
+   * @param desktop whether the capture is a desktop screenshot
+   * @returns the display's global DIP origin, looked up through the capture
+   *   hint the screenshot used, for a desktop capture; 0,0 for a tab capture
+   */
+  private captureOrigin = async (desktop: boolean): Promise<Coord> => {
+    let origin: Coord
+    if (desktop) {
+      origin = await desktopCaptureDisplayOrigin(await getDesktopCaptureHint())
+    } else {
+      // tab points are viewport CSS px relative to the captured tab
+      origin = { x: 0, y: 0 }
+    }
+    return origin
   }
 
   private screenScaleNote (f: number, toLogical = 1, desktop = true): string {
