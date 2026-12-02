@@ -1,7 +1,7 @@
 import * as act from '@/actions'
 import * as C from '@/common/constant'
 import { getPlayer, Player } from '@/common/player'
-import { compose, isWindows } from '@/common/ts_utils'
+import { compose, isLinux } from '@/common/ts_utils'
 import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import Sampling, { ClaudeSamplingMessage, SamplingError, SamplingParams } from './sampling'
@@ -228,9 +228,13 @@ export class ComputerUseService {
     console.log('#220 isDesktop:>> ', isDesktop)
     console.log('scaleFactor:>> ', scaleFactor)
 
+    // Windows and macOS desktop captures are DPI-virtualized logical px, the
+    // unit the desktop click path takes; a Linux portal capture is physical
+    // px, and browser scope clicks in CSS px, so both divide by
+    // devicePixelRatio, as the aiScreenXY handler in run_command.ts does
     const originalCoords = unscaleCoord(
       action,
-      isWindows() && isDesktop ? scaleFactor : scaleFactor * window.devicePixelRatio
+      (isLinux() || !isDesktop) ? scaleFactor * window.devicePixelRatio : scaleFactor
     )
 
     console.log('originalCoords:>> ', originalCoords)
