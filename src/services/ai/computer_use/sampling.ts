@@ -4,6 +4,7 @@ import ComputerUse, { ComputerUseActionResult } from './computer_use'
 import { ComputerUseMessageType } from './model'
 import { ANTHROPIC } from '@/common/constant'
 import { AnthropicToolOutcome, buildAnthropicToolResultContent } from '@/services/ai/anthropic'
+import { ProcessedImageResult } from '@/services/ai/vision_image_scale'
 
 // Name the computer-use tool in requests and in failed-call captions alike.
 const COMPUTER_TOOL_NAME = 'computer'
@@ -13,7 +14,7 @@ export interface SamplingParams {
   anthropicBaseURL: string
   model: string
   captureScreenShotFunction: () => Promise<ArrayBuffer>
-  handleMouseAction: (action: any, scaleFactor: number) => Promise<ComputerUseActionResult>
+  handleMouseAction: (action: any, capture: ProcessedImageResult | null) => Promise<ComputerUseActionResult>
   handleKeyboardAction: (action: any) => Promise<ComputerUseActionResult>
   getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
   logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
