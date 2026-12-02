@@ -3,7 +3,6 @@ import Anthropic from '@anthropic-ai/sdk'
 import { MessageParam } from '@anthropic-ai/sdk/resources'
 import { scaleImageIfNeeded } from './anthropic_image_geometry'
 import { parseCoordPairs, scaleForVision } from '../vision_image_scale'
-// import sharp, { Metadata } from 'sharp'
 
 import { ANTHROPIC } from '@/common/constant'
 
@@ -18,7 +17,6 @@ export const NO_ANTHROPIC_API_KEY_ERROR = `E351: No Anthropic API key entered.`
 class AnthropicService {
   private apiKey: string
   private anthropic: Anthropic
-  // AI_MODEL = 'claude-3-5-sonnet-20241022'
   MAX_TOKENS = 1024
 
   /**
@@ -160,7 +158,6 @@ class AnthropicService {
     mainImageBuffer: ArrayBuffer | null,
     searchImageBuffer: ArrayBuffer | null,
     promptText: string
-    // mainImageFileName: string
   ): Promise<ProcessImageResult> {
     const recordCloudCall = captureExecutionCloudCall('anthropic')
     try {
@@ -268,8 +265,6 @@ class AnthropicService {
       const prompt_part2 = `. DO NOT take a screenshot - instead, analyze the provided image (${scaled.scaledWidth} x ${scaled.scaledHeight} pixels). Return ONLY the x,y coordinates in this format: x,y|||`
       const prompt = prompt_part1 + prompt_part2
 
-      //const prompt = `Find the 3 dots Chrome menu icon coordinates  DO NOT take a screenshot - instead, analyze the provided image (${scaledWidth} x ${scaledHeight} pixels). Return ONLY the x,y coordinates in this format: x,y|||`
-
       console.log(`Prompt= ${prompt}`)
 
       // Call Computer Use API
@@ -312,10 +307,7 @@ class AnthropicService {
 
       const computerUseCoords = parseCoordPairs(computerUseText)
 
-      // let macScaleFactor =  await getNativeXYAPI().getScalingFactor()
-
       console.log('scaleFactor', scaled.scaleFactor)
-      // console.log('macScaleFactor', macScaleFactor)
 
       // Scale coordinates back to original size
       const originalComputerUseCoords = computerUseCoords.map((coord) => ({
