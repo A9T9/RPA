@@ -12,7 +12,8 @@
 // available or not good enough.
 
 import { getAIProviderConfig } from '@/services/ai/computer_use/service'
-import { askOpenAICompatible, scaleForVision } from '@/services/ai/vision_prompt/service'
+import { askOpenAICompatible } from '@/services/ai/vision_prompt/service'
+import { scaleForVision } from '@/services/ai/vision_image_scale'
 import AnthropicService from '@/services/ai/anthropic/anthropic.service'
 import { dataURItoBlob } from '@/common/utils'
 
@@ -95,7 +96,7 @@ export async function runAiProviderOcr (imageDataUrl: string): Promise<any> {
     // own-key Anthropic keeps its own SDK path, like ai.ask; Anthropic
     // answers in the pixels of the image it was shown
     rawText = await new AnthropicService(providerConfig.apiKey, providerConfig.baseURL)
-      .promptWithImages(ocrPrompt(scaled.width, scaled.height, false), [scaled.buffer])
+      .promptWithImages(ocrPrompt(scaled.scaledWidth, scaled.scaledHeight, false), [scaled.scaledBuffer])
     normalized = false
   } else {
     // The model follows the PROMPT's coordinate wording, not its family's
@@ -105,16 +106,16 @@ export async function runAiProviderOcr (imageDataUrl: string): Promise<any> {
     // conversion must be the same convention, chosen client-side: normalized
     // 0-1000, the space vision models ground best. coordSpace is ignored
     // here on purpose. 8192 tokens: a text-heavy 4K desktop truncates 4096.
-    const answer = await askOpenAICompatible(ocrPrompt(scaled.width, scaled.height, true), [scaled.buffer], 'aiocr', { maxTokens: 8192 })
+    const answer = await askOpenAICompatible(ocrPrompt(scaled.scaledWidth, scaled.scaledHeight, true), [scaled.scaledBuffer], 'aiocr', { maxTokens: 8192 })
     rawText = answer.text
     normalized = true
   }
 
   const toImagePx = (w: { text: string, x: number, y: number, w: number, h: number }) => {
-    const nx = normalized ? (w.x / 1000) * scaled.width : w.x
-    const ny = normalized ? (w.y / 1000) * scaled.height : w.y
-    const nw = normalized ? (w.w / 1000) * scaled.width : w.w
-    const nh = normalized ? (w.h / 1000) * scaled.height : w.h
+    const nx = normalized ? (w.x / 1000) * scaled.scaledWidth : w.x
+    const ny = normalized ? (w.y / 1000) * scaled.scaledHeight : w.y
+    const nw = normalized ? (w.w / 1000) * scaled.scaledWidth : w.w
+    const nh = normalized ? (w.h / 1000) * scaled.scaledHeight : w.h
     return {
       WordText: w.text,
       Left: Math.round(nx / scaled.scaleFactor),
