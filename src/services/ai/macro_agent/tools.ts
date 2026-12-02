@@ -23,7 +23,7 @@ import { isXModuleOcrAvailable } from '@/modules/ocr'
 // engine since 10.0.151; green/pink requests hard-fail with E347).
 import { searchImageInExtensionRouted as searchImageInExtension } from '@/services/vision2/router'
 import ComputerUse from '../computer_use/computer_use'
-import { MAX_PIXELS, scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
+import { scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 import { ComputerUseMessageType } from '../computer_use/model'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
@@ -3606,11 +3606,8 @@ export class MacroAgentTools {
     const TARGET_LONG_SIDE = 900
     const MAX_ZOOM = 4
 
-    let z = Math.max(1, Math.min(MAX_ZOOM, TARGET_LONG_SIDE / Math.max(1, Math.max(w, h))))
-    if (w * z * h * z > MAX_PIXELS) {
-      z = Math.sqrt(MAX_PIXELS / Math.max(1, w * h))
-    }
-    return z
+    const z = Math.max(1, Math.min(MAX_ZOOM, TARGET_LONG_SIDE / Math.max(1, Math.max(w, h))))
+    return z * VISION_PIXEL_BUDGET.fitFactor(w * z, h * z)
   }
 
   // Resize in place to `zoom`, nearest-neighbour, and report the exact output
