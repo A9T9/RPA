@@ -7,7 +7,9 @@ export interface ComputerUseActionResult {
   coordinates: string[] | number[]
 }
 
-interface ComputerUseParams {
+// Declare the screenshot, action, and log callbacks ComputerUse runs; both
+// sampling engines extend it and forward these fields unchanged
+export interface ComputerUseParams {
  captureScreenShotFunction: () => Promise<ArrayBuffer>
  handleMouseAction: (action: any, capture: ProcessedImageResult | null) => Promise<ComputerUseActionResult>
  handleKeyboardAction: (action: any) => Promise<ComputerUseActionResult>

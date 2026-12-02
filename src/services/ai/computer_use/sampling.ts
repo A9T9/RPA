@@ -1,23 +1,17 @@
 import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
-import ComputerUse, { ComputerUseActionResult } from './computer_use'
-import { ComputerUseMessageType } from './model'
+import ComputerUse, { ComputerUseParams } from './computer_use'
 import { ANTHROPIC } from '@/common/constant'
 import { AnthropicToolOutcome, buildAnthropicToolResultContent } from '@/services/ai/anthropic'
-import { ProcessedImageResult } from '@/services/ai/vision_image_scale'
 
 // Name the computer-use tool in requests and in failed-call captions alike.
 const COMPUTER_TOOL_NAME = 'computer'
 
-export interface SamplingParams {
+export interface SamplingParams extends ComputerUseParams {
   anthropicAPIKey: string
   anthropicBaseURL: string
   model: string
-  captureScreenShotFunction: () => Promise<ArrayBuffer>
-  handleMouseAction: (action: any, capture: ProcessedImageResult | null) => Promise<ComputerUseActionResult>
-  handleKeyboardAction: (action: any) => Promise<ComputerUseActionResult>
   getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
-  logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
 }
 
 export class SamplingError extends Error {
