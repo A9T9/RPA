@@ -4,6 +4,7 @@ import { EntryNode } from "@/services/storage/std/standard_storage";
 import { ProxyData } from "@/services/proxy/types";
 import * as C from '../common/constant'
 import { Macro } from "@/common/convert_utils";
+import type { FileDescriptionStore } from "@/services/kv_data/file_description_data";
 
 export type MacroInState = {
   id:         string;
@@ -21,6 +22,7 @@ export type FolderExtraData = {
 type ID = string;
 
 type Resource = {
+  id:         ID;
   url:        string;
   name:       string;
   createTime: Date;
@@ -136,6 +138,7 @@ export type State = {
   csvs: Array<Resource & { size: number }>;
   visions: Resource[];
   screenshots: Resource[];
+  fileDescriptions: FileDescriptionStore;
   proxy: ProxyData | null;
   ui: UIConfig;
   macroQuery: string;
@@ -239,6 +242,7 @@ export const initialState: State = {
   screenshots: [],
   csvs: [],
   visions: [],
+  fileDescriptions: {},
   config: {},
   proxy: null,
   ui: {

@@ -978,6 +978,19 @@ export function setMacrosExtra (data, options = {}) {
   }
 }
 
+/**
+ * Mirrors the persisted file descriptions into the store, for the file lists
+ * and the macro tree.
+ *
+ * @param {Record<string, Record<string, string>>} descriptions  each storage target's descriptions by file id
+ */
+export function setFileDescriptions (descriptions) {
+  return {
+    type: T.SET_FILE_DESCRIPTIONS,
+    data: descriptions
+  }
+}
+
 export function updateMacroExtra (id, extra) {
   // TODO: the key for extra info should be different,
   // something like storage mode + storage path + file name
@@ -1225,6 +1238,7 @@ export function listCSV () {
     .then(list => {
       return Promise.all(list.map(item => {
         return {
+          id:         csvStorage.filePath(item.fullPath),
           name:       item.name,
           size:       item.size,
           fullPath:   item.fullPath,
@@ -1253,6 +1267,7 @@ export function listScreenshots () {
       // log('listScreenshots', list)
 
       return list.map(item => ({
+        id:         man.filePath(item.fullPath),
         name:       item.name,
         fullPath:   item.fullPath,
         createTime: new Date(item.lastModified)
@@ -1279,6 +1294,7 @@ export function listVisions () {
       // log('listVisions', list)
 
       return list.map(item => ({
+        id:         visionStorage.filePath(item.fullPath),
         name:       item.name,
         fullPath:   item.fullPath,
         createTime: new Date(item.lastModified)

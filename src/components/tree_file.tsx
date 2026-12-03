@@ -10,6 +10,8 @@ import { cn } from '@/common/utils'
 import { TreeNode, TreeNodeData, TreeNodeProps } from './tree'
 import { safeUpdateIn, compose, isForestEqual } from '@/common/ts_utils'
 import { posix as path } from '@/common/lib/path'
+import { StorageTarget } from '@/services/storage'
+import { FileDescription } from './file_description'
 import './tree_file.scss'
 import CodeSvg  from '@/assets/svg/code.svg'
 import FolderExpandedSvg from '@/assets/svg/folder_expanded.svg'
@@ -142,6 +144,7 @@ export class InternalFileTree extends React.Component<FileTreeProps, FileTreeSta
     return (
       <div className="file-node-title">
         <span>{data.name}</span>
+        <FileDescription target={StorageTarget.Macro} id={data.id} />
       </div>
     )
   }

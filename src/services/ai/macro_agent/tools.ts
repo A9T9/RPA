@@ -500,7 +500,7 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
   },
   {
     name: 'stat_file',
-    description: `Show one virtual file's metadata in any area (${VIRTUAL_FILE_AREA_LIST}): its format, size in bytes and last modified time, and for a macro its last run result, its breakpoints, and the 0-based command indices its last run marked done, failed or warned. No virtual file stores a description of itself; a Ui.Vision JSON macro keeps a Description per command in its Commands array, which edit_file changes.`,
+    description: `Show one virtual file's metadata in any area (${VIRTUAL_FILE_AREA_LIST}): its format, size in bytes, last modified time and description (set_file_meta sets it), and for a macro its last run result, its breakpoints, and the 0-based command indices its last run marked done, failed or warned. The file description is separate from the Description a Ui.Vision JSON macro keeps per command in its Commands array, which edit_file changes.`,
     parameters: {
       type: 'object',
       properties: {
@@ -511,14 +511,15 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
   },
   {
     name: 'set_file_meta',
-    description: 'Change a virtual file\'s writable metadata: a macro\'s breakpoints, the 0-based indices into its Commands array where playback pauses. The list replaces the current breakpoints; [] clears them. The editor shows the change at once. Size, modified time and run results are read only; rename_file changes a name or folder.',
+    description: 'Change a virtual file\'s writable metadata; pass description, breakpoints, or both. description: a short text describing any file in any area, which the file lists show and stat_file reads; it follows the file through renames and leaves with it on delete. breakpoints: a macro\'s 0-based indices into its Commands array where playback pauses. Size, modified time and run results are read only; rename_file changes a name or folder.',
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'The macro path, starting with /macros.' },
-        breakpoints: { type: 'array', items: { type: 'number' }, description: 'The complete new breakpoint list, e.g. [0, 4].' }
+        path: { type: 'string', description: 'The file path, starting with its area.' },
+        description: { type: 'string', description: 'The new file description; "" removes it.' },
+        breakpoints: { type: 'array', items: { type: 'number' }, description: 'Macros only: the complete new breakpoint list, e.g. [0, 4]; [] clears them. The editor shows the change at once.' }
       },
-      required: ['path', 'breakpoints']
+      required: ['path']
     }
   }
 ]

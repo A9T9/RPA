@@ -61,6 +61,7 @@ import {
   installWelcomeMacro,
   restoreDemoMacros,
   setMacrosExtra,
+  setFileDescriptions,
   findSameNameMacro,
   renameVisionImage,
   updateProxy,
@@ -70,6 +71,7 @@ import {
 import { recordedCommandToJs } from './common/recorded_command_to_js'
 import { getDownloadMan } from './common/download_man'
 import { getMacroExtraKeyValueData } from './services/kv_data/macro_extra_data'
+import { FileDescriptionKeyValueData, readAllFileDescriptions } from './services/kv_data/file_description_data'
 import { getMigrateMacroTestSuiteToBrowserFileSystem } from './services/migration/jobs/2019_04_01_macro_suite_storage'
 import { getKantuMigrationService } from './services/migration'
 import { MigrationJobType } from './services/migration/types'
@@ -1363,6 +1365,24 @@ function checkXFileVersion () {
   })
 }
 
+// Mirror the persisted file descriptions into the store once at start, then
+// on every write from whichever extension page made it, so the file lists and
+// the macro tree show what the agent's set_file_meta stored
+function bindFileDescriptions () {
+  readAllFileDescriptions()
+  .then(descriptions => {
+    store.dispatch(setFileDescriptions(descriptions))
+  })
+
+  storage.addListener((changes) => {
+    const change = changes.find(c => c.key === FileDescriptionKeyValueData.STORAGE_KEY)
+    if (change === undefined) {
+      return
+    }
+    store.dispatch(setFileDescriptions(change.newValue === undefined ? {} : change.newValue))
+  })
+}
+
 function bindStorageModeChanged () {
   let first = true
 
@@ -1467,6 +1487,7 @@ function init () {
   bindWindowEvents()
   bindVariableChange()
   bindStorageModeChanged()
+  bindFileDescriptions()
   initPlayer(store)
   restoreEditing()
   restoreConfig()
