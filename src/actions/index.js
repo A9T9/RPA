@@ -32,6 +32,14 @@ import { INCREMENT } from '../reducers'
 
 let recordedCount = 0
 
+// list action refreshing the panel list of each resource storage area;
+// macro storage events reload the macro tree themselves
+const LIST_ACTION_BY_STORAGE_TARGET = {
+  [StorageTarget.CSV]: listCSV,
+  [StorageTarget.Screenshot]: listScreenshots,
+  [StorageTarget.Vision]: listVisions
+}
+
 const saveEditing = ({ dispatch, getState }) => {
   const state  = getState()
   const { editing, isDraggingCommand } = state.editor
@@ -1239,6 +1247,22 @@ export function listVisions () {
       return Promise.reject(e)
     })
   }
+}
+
+/**
+ * Builds the list action refreshing one resource storage area's panel list.
+ *
+ * @param {StorageTarget} target  storage area whose list refreshes
+ * @returns the area's list thunk
+ */
+export function listStorageTargetFiles (target) {
+  const listAction = LIST_ACTION_BY_STORAGE_TARGET[target]
+
+  if (listAction === undefined) {
+    throw new Error(`listStorageTargetFiles: storage target ${StorageTarget[target]} has no panel list; expected CSV, Screenshot, or Vision`)
+  }
+
+  return listAction()
 }
 
 /**

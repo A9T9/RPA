@@ -1,7 +1,7 @@
 import { Macro } from "@/services/player/macro";
 import { MacroResultStatus } from "@/services/kv_data/macro_extra_data"
 import { EntryNode } from "@/services/storage/std/standard_storage"
-import { StorageStrategyType } from "@/services/storage";
+import { StorageStrategyType, StorageTarget } from "@/services/storage";
 import { MacroInState } from "@/reducers/state";
 
 declare const editTestCase: (macroId: string) => any
@@ -25,6 +25,7 @@ declare const addTestCases: (data: { folder?: string; overwrite?: boolean; stora
 declare const listCSV: () => any
 declare const listVisions: () => any
 declare const listScreenshots: () => any
+declare const listStorageTargetFiles: (target: StorageTarget) => any
 declare const updateConfig: (partialConfig: Record<string, any>) => any
 
 export {
@@ -47,5 +48,6 @@ export {
   listCSV,
   listVisions,
   listScreenshots,
+  listStorageTargetFiles,
   updateConfig
 }

@@ -11,7 +11,7 @@ import { Actions as simpleActions } from '@/actions/simple_actions'
 import FileSaver from '@/common/lib/file_saver'
 import M from '@/common/messages'
 import { editorSelectedCommand, getShouldLoadResources, isPlaying } from '@/recomputed'
-import { StorageManagerEvent, getStorageManager } from '@/services/storage'
+import { StorageManagerEvent, StorageTarget, getStorageManager } from '@/services/storage'
 import { isCVTypeForDesktop } from '@/common/cv_utils'
 import config from '@/config'
 import { ResourceNotLoaded } from '@/containers/common/resource_not_loaded'
@@ -20,6 +20,13 @@ import { CsvList } from '@/containers/dashboard/bottom/csv_list'
 import { ScreenshotList } from '@/containers/dashboard/bottom/screenshot_list'
 import { VisionList } from '@/containers/dashboard/bottom/vision_list'
 import LogList from './log_list'
+
+// storage area behind each Data sub-tab that lists files
+const STORAGE_TARGET_BY_DATA_TAB = {
+  Screenshots: StorageTarget.Screenshot,
+  CSV: StorageTarget.CSV,
+  Vision: StorageTarget.Vision
+}
 
 // The "Data" tab: everything the IDE's bottom panel offers, reachable without
 // opening the IDE — Logs plus the Screenshots / CSV / Visual resource lists.
@@ -45,16 +52,12 @@ class DataTab extends React.Component {
   // the IDE refreshes these lists from its own lifecycle; the side panel has
   // to trigger them itself when a list becomes visible
   refreshListFor = (key) => {
-    switch (key) {
-      case 'Screenshots':
-        return this.props.listScreenshots()
-      case 'CSV':
-        return this.props.listCSV()
-      case 'Vision':
-        return this.props.listVisions()
-      default:
-        return
-    }
+    const target = STORAGE_TARGET_BY_DATA_TAB[key]
+
+    // the Logs sub-tab lists no storage files
+    if (target === undefined) return
+
+    return this.props.listStorageTargetFiles(target)
   }
 
   duplicateVision = (name) => {
