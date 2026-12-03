@@ -16,7 +16,7 @@ import { currentDesktopOs, currentDesktopOsName } from '@/common/ts_utils'
 import { cn } from '@/common/utils'
 import { ocrViewport, isXModuleOcrAvailable } from '@/modules/ocr'
 import { store } from '@/redux'
-import { isOcrSpaceFreeKey, testOcrSpaceAPIKey, installedLocalOcrLanguages, osLocalOcrEngineName } from '@/services/ocr'
+import { isOcrSpaceFreeKey, testOcrSpaceAPIKey, installedLocalOcrLanguages, ocrEngineReader, osLocalOcrEngineName } from '@/services/ocr'
 import { ocrLanguageOptions } from '@/services/ocr/languages'
 import { State } from '@/reducers/state'
 
@@ -129,6 +129,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
 
   render () {
     const { config } = this.props
+    const engineReader = ocrEngineReader(config.ocrEngine)
     const onConfigChange = this.onConfigChange
 
     const paneClass = cn('ocr-pane', {
@@ -217,13 +218,13 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
               type="text"
               style={{ width: '120px' }}
               value={this.state.userEnteredOCRAPIKey}
-              disabled={![2, 3].includes(config.ocrEngine)}
+              disabled={engineReader !== 'ocrSpace'}
               onChange={(e) => this.setState({ userEnteredOCRAPIKey: e.target.value })}
             />
             <Button
               type="primary"
               style={{ marginLeft: '8px' }}
-              disabled={![2, 3].includes(config.ocrEngine)}
+              disabled={engineReader !== 'ocrSpace'}
               onClick={this.onTestOcrApiKey}
             >
               Test
@@ -245,9 +246,9 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
               value={config.ocrLanguage}
               disabled={
                 // engine 2 and the AI provider auto-detect the language;
-                // the local readers (98/99) work with no OCR.Space account
-                config.ocrEngine === 2 || config.ocrEngine === 90 ||
-                (config.ocrMode === 'disabled' && ![98, 99].includes(config.ocrEngine))
+                // the local readers work with no OCR.Space account
+                config.ocrEngine === 2 || engineReader === 'aiProvider' ||
+                (config.ocrMode === 'disabled' && engineReader !== 'local')
               }
               onChange={(val) => onConfigChange('ocrLanguage', val)}
             >
@@ -272,9 +273,10 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
               type="primary"
               loading={this.state.testingOcrAPI}
               disabled={
-                // only the OCR.Space engines need the account/key
+                // every engine but the local readers and the AI provider,
+                // an unlisted number included, needs the account/key
                 config.ocrMode === 'disabled' &&
-                ![90, 98, 99].includes(config.ocrEngine)
+                engineReader !== 'local' && engineReader !== 'aiProvider'
               }
               onClick={() => {
                 this.setState({ testingOcrAPI: true })
