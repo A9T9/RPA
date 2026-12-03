@@ -485,7 +485,7 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
         }
 
         if (result.log.error && !isPausedOrStopped(result.log.error)) {
-          store.dispatch(act.addPlayerWarningCommandIndex(state.nextIndex))
+          store.dispatch(act.addPlayerCommandIndex('warningCommandIndices', state.nextIndex))
           store.dispatch(act.addLog('error', result.log.error, { ignored: true }))
           hasError = true
         }
@@ -829,16 +829,16 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
     // log('PLAYED_LIST', indices)
 
     store.dispatch(
-      act.updateMacroDoneCommandsIndices(
+      act.updateMacroExtra(
         getCurrentMacroId(store.getState()),
-        indices
+        { doneCommandIndices: indices }
         )
       )
   })
 
   player.on('ERROR', ({ errorIndex, msg, stack, restart }) => {
     log.error(`command index: ${errorIndex}, Error: ${msg}, Stack: ${stack}`)
-    store.dispatch(act.addPlayerErrorCommandIndex(errorIndex))
+    store.dispatch(act.addPlayerCommandIndex('errorCommandIndices', errorIndex))
     store.dispatch(act.addLog('error', msg))
 
       // Note: restart this player if restart is set to true in error, and it's not in test suite mode
