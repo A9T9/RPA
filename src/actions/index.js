@@ -1000,6 +1000,35 @@ export function updateMacroExtra (id, extra) {
   }
 }
 
+/**
+ * Moves the extra record kept at a macro storage entry's old id, and every
+ * record under it when the entry is a folder, to the entry's new id, then
+ * persists the whole record map. Moved records replace any record already
+ * kept at a new id.
+ * @param {string} oldId full path the entry had before its storage move
+ * @param {string} newId full path the storage move gave the entry
+ */
+export function moveMacroExtra (oldId, newId) {
+  return (dispatch, getState) => {
+    const oldIdPrefix      = oldId + getStorageManager().getMacroStorage().getPathLib().sep
+    const macrosExtra      = getMacrosExtra(getState())
+    const keptMacrosExtra  = {}
+    const movedMacrosExtra = {}
+
+    Object.keys(macrosExtra).forEach((id) => {
+      if (id === oldId) {
+        movedMacrosExtra[newId] = macrosExtra[id]
+      } else if (id.indexOf(oldIdPrefix) === 0) {
+        movedMacrosExtra[newId + id.slice(oldId.length)] = macrosExtra[id]
+      } else {
+        keptMacrosExtra[id] = macrosExtra[id]
+      }
+    })
+
+    dispatch(setMacrosExtra({ ...keptMacrosExtra, ...movedMacrosExtra }, { shouldPersist: true }))
+  }
+}
+
 export function updateProxy (proxy) {
   return {
     type: T.UPDATE_PROXY,

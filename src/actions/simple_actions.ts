@@ -9,7 +9,7 @@ import { compose } from '@/common/ts_utils'
 import { prompt } from '@/components/prompt'
 import log from '@/common/log'
 import storage from '../common/storage'
-import { saveEditingAsExisted,editTestCase, editNewTestCase, setMacrosExtra, findSamePathMacro, saveEditing, updateMacroExtra, updateUI,selectCommand, copyCommand, cutCommand, pasteCommand, addLog, addTestCases, listCSV, listVisions } from './index'
+import { saveEditingAsExisted,editTestCase, editNewTestCase, setMacrosExtra, findSamePathMacro, saveEditing, updateMacroExtra, moveMacroExtra, updateUI,selectCommand, copyCommand, cutCommand, pasteCommand, addLog, addTestCases, listCSV, listVisions } from './index'
 import { getCurrentMacroId, getMacroFileNodeData, getMacrosExtra, getMacroFileNodeList, findMacroNodeWithCaseInsensitiveFullPath, getMacroFolderNodeList, getFilteredMacroFileNodeData, findMacroNodeWithCaseInsensitiveRelativePath, getShouldIgnoreTargetOptions, isJsFirstMode } from '@/recomputed'
 import { FileNodeData, FileNodeType } from '@/components/tree_file'
 import { MacroExtraData } from '@/services/kv_data/macro_extra_data'
@@ -242,8 +242,13 @@ export const ActionFactories = {
   macroMoveEntry: (name: string) => (data: {entryId: string, dirId: string, isSourceDirectory: boolean }) => {
     return createThunkAction((dispatch, getState) => {
       const macroStorage = getStorageManager().getMacroStorage()
+      const path         = macroStorage.getPathLib()
+
+      // Storage places the moved entry under the folder by its base name
+      const movedPath    = path.resolve(data.dirId, path.basename(data.entryId))
 
       return macroStorage.move(data.entryId, data.dirId, data.isSourceDirectory, true)
+      .then(() => dispatch(moveMacroExtra(data.entryId, movedPath)))
       .catch((e: Error) => {
         message.error(e.message)
       })
@@ -286,6 +291,7 @@ export const ActionFactories = {
             return macroStorage.moveDirectory(dirFullPath, newFullPath)
             .then(
               () => {
+                dispatch(moveMacroExtra(dirFullPath, newFullPath))
                 message.success(`Renamed to '${newName}'`)
 
                 checkNodeShowUp({
@@ -466,6 +472,7 @@ export const ActionFactories = {
         }
 
         return macroStorage.rename(fullPath, newPath)
+        .then(() => dispatch(moveMacroExtra(fullPath, newPath)))
         .then(() => {
           if (editingId === fullPath) {
             dispatch({

@@ -14,6 +14,8 @@ export interface VirtualFileExtra {
   // Replaces the 0-based command indices where playback pauses, refusing an
   // index past the stored macro's commands, and returns the stored list
   setBreakpoints: (storage: StandardStorage, relativePath: string, indices: number[]) => Promise<number[]>
+  // Moves the file's record from its old storage id to the id a rename gave it
+  move: (storage: StandardStorage, relativePath: string, newRelativePath: string) => void
 }
 
 // One top-level folder of the agent's virtual file tree. An area without a
@@ -66,6 +68,9 @@ const MACRO_FILE_EXTRA: VirtualFileExtra = {
     const stored = Array.from(new Set(indices)).sort((a, b) => a - b)
     await store.dispatch(act.updateMacroExtra(storage.filePath(relativePath), { breakpointIndices: stored }))
     return stored
+  },
+  move: (storage, relativePath, newRelativePath) => {
+    store.dispatch(act.moveMacroExtra(storage.filePath(relativePath), storage.filePath(newRelativePath)))
   }
 }
 
