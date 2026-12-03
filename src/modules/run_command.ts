@@ -77,6 +77,26 @@ import { getXFile } from '@/services/xmodules/xfile'
 import { getXLocal } from '@/services/xmodules/xlocal'
 import { getNativeXYAPI, getLastMouseEventError, MouseButton, MouseEventType } from '@/services/xy'
 
+/** A stored resource file area that uiv.files and localStorageExport resolve file names in */
+type ResourceFileStore = {
+  id: string
+  ext: RegExp
+  defaultExt: string
+  label: string
+  storageTarget: StorageTarget
+}
+
+/**
+ * The resource file areas in name-resolution order, shared by uiv.files and
+ * localStorageExport. Screenshots is probed first, so a collision keeps
+ * resolving the way it always did for callers that never knew Vision existed.
+ */
+export const RESOURCE_FILE_STORES: readonly ResourceFileStore[] = [
+  { id: 'csv', ext: /\.(csv|txt)$/i, defaultExt: '.txt', label: 'the CSV/TXT tab', storageTarget: StorageTarget.CSV },
+  { id: 'screenshots', ext: /\.png$/i, defaultExt: '.png', label: 'the Screenshots tab', storageTarget: StorageTarget.Screenshot },
+  { id: 'vision', ext: /\.png$/i, defaultExt: '.png', label: 'the Vision tab', storageTarget: StorageTarget.Vision }
+]
+
 // map a native mouse event type to its desktop input-cue kind (see
 // services/desktop_border.ts — click ripple / move blip / held-button disc)
 const cueKindOf = (t: MouseEventType): DesktopCueKind =>
@@ -1763,7 +1783,6 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
   const target = target_ as string
   const vars = getVarsInstance()
   const csvStorage = getStorageManager().getCSVStorage()
-  const ssStorage = getStorageManager().getScreenshotStorage()
   const getTcPlayer = () => PlayerInstance.getInstance()
   const playerState = getTcPlayer().getState()
 
@@ -2252,10 +2271,9 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
       // when the caller named a tab explicitly.
       if (/\.png$/i.test(target)) {
         const wantedStore = (command as any).uivStore
-        const pngStores = [
-          { id: 'screenshots', storage: ssStorage, storageTarget: StorageTarget.Screenshot },
-          { id: 'vision', storage: getStorageManager().getVisionStorage(), storageTarget: StorageTarget.Vision }
-        ].filter((s) => !wantedStore || s.id === wantedStore)
+        const pngStores = RESOURCE_FILE_STORES
+          .filter((fileStore) => fileStore.ext.test(target) && (!wantedStore || fileStore.id === wantedStore))
+          .map((fileStore) => ({ fileStore, storage: getStorageManager().getStorageForTarget(fileStore.storageTarget) }))
 
         const findStore = async () => {
           for (const s of pngStores) {
@@ -2270,7 +2288,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
           return hit.storage.read(target, 'ArrayBuffer').then((buffer) => {
             return saveToDownloads(new Blob([new Uint8Array(buffer as ArrayBuffer)], { type: 'image/png' }), target).then(() => {
               if (deleteAfterExport) {
-                hit.storage.remove(target).then(() => store.dispatch(act.listStorageTargetFiles(hit.storageTarget)))
+                hit.storage.remove(target).then(() => store.dispatch(act.listStorageTargetFiles(hit.fileStore.storageTarget)))
               }
 
               return result
