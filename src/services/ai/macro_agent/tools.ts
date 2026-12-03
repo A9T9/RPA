@@ -47,9 +47,16 @@ export interface MacroAgentToolResult {
 // only when asked.
 const FILE_CHANGE_FOLLOW_UPS: Record<StorageTarget, (change: VirtualFileChange) => Promise<unknown>> = {
   [StorageTarget.Macro]: followMacroChange,
-  [StorageTarget.CSV]: () => store.dispatch(act.listCSV()),
-  [StorageTarget.Screenshot]: () => store.dispatch(act.listScreenshots()),
-  [StorageTarget.Vision]: () => store.dispatch(act.listVisions())
+  [StorageTarget.CSV]: listChangedArea,
+  [StorageTarget.Screenshot]: listChangedArea,
+  [StorageTarget.Vision]: listChangedArea
+}
+
+/**
+ * Refreshes the panel list of the resource storage area holding a changed file.
+ */
+function listChangedArea (change: VirtualFileChange): Promise<unknown> {
+  return store.dispatch(act.listStorageTargetFiles(change.storageTarget))
 }
 
 /**
