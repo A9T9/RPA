@@ -12,6 +12,14 @@ interface FileToolArgTypes {
   boolean: boolean
 }
 
+// The area and storage ids a file tool call changes: the file it read from,
+// and the file it left, which differ only for a rename
+export interface VirtualFileChange {
+  storageTarget: StorageTarget
+  fromId: string
+  toId: string
+}
+
 const DATA_URL_PATTERN = /^data:[^;,]*;base64,(.*)$/s
 
 /**
@@ -44,6 +52,22 @@ function requireTextCodec (row: VirtualFileArea, shownPath: string): VirtualText
     throw new Error(`${shownPath} is an image: write_file and edit_file change text files only (save_element_image saves images)`)
   }
   return row.textCodec
+}
+
+/**
+ * Refuses a new path selecting another stored format than the old one, e.g.
+ * a JS script macro renamed without its .js suffix.
+ */
+function requireKeptFormat (row: VirtualFileArea, relativePath: string, newRelativePath: string, shownNewPath: string): void {
+  if (row.textCodec === undefined) {
+    // An area without a text codec holds images, whose storage takes the png extension alone
+    return
+  }
+  const oldFormat = row.textCodec.formatOf(relativePath)
+  const newFormat = row.textCodec.formatOf(newRelativePath)
+  if (newFormat !== oldFormat) {
+    throw new Error(`renaming to ${shownNewPath} turns a ${oldFormat} into a ${newFormat}: keep the format the old name selects, or write_file a new file`)
+  }
 }
 
 /**
@@ -81,12 +105,19 @@ function extractDataUrlBase64 (shownPath: string, dataUrl: unknown): string {
 }
 
 /**
+ * Creates the folder holding a file path when the path names one.
+ */
+async function ensureParentFolder (storage: StandardStorage, relativePath: string): Promise<void> {
+  const parentDir = storage.getPathLib().dirname(relativePath)
+  await (parentDir === '/' ? Promise.resolve() : storage.ensureDirectory(parentDir))
+}
+
+/**
  * Writes text into an area's storage through its codec, creating the parent
  * folder when the path names one.
  */
 async function storeVirtualText (storage: StandardStorage, codec: VirtualTextCodec, relativePath: string, text: string): Promise<void> {
-  const parentDir = storage.getPathLib().dirname(relativePath)
-  await (parentDir === '/' ? Promise.resolve() : storage.ensureDirectory(parentDir))
+  await ensureParentFolder(storage, relativePath)
   await storage.write(relativePath, codec.encode(storage, relativePath, text))
 }
 
@@ -183,12 +214,49 @@ export async function editVirtualFile (args: Record<string, unknown>): Promise<M
 }
 
 /**
- * Names the storage id of the macro file the path argument names, the id the
- * editor records for the macro it holds; undefined outside the macros area.
+ * Renames a file, or moves it to another folder of its area, refusing a
+ * missing file, an occupied new path, and a new path selecting another
+ * stored format.
  */
-export function virtualMacroId (args: Record<string, unknown>): string | undefined {
-  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
-  return row.target === StorageTarget.Macro
-    ? getStorageManager().getStorageForTarget(row.target).filePath(relativePath)
-    : undefined
+export async function renameVirtualFile (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
+  const source = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const destination = resolveVirtualFilePath(requireArg(args, 'new_path', 'string'))
+  const shownSource = displayVirtualPath(source.row, source.relativePath)
+  const shownDestination = displayVirtualPath(destination.row, destination.relativePath)
+  if (destination.row !== source.row) {
+    throw new Error(`${shownDestination} lies outside /${source.row.area}: rename_file keeps a file in its area`)
+  }
+  if (destination.relativePath === source.relativePath) {
+    throw new Error(`new_path ${shownDestination} names ${shownSource} itself: the rename changes nothing`)
+  }
+  requireKeptFormat(source.row, source.relativePath, destination.relativePath, shownDestination)
+
+  const storage = getStorageManager().getStorageForTarget(source.row.target)
+  if (!(await storage.fileExists(source.relativePath))) {
+    throw new Error(`${shownSource} does not exist: list_files shows the area's files`)
+  }
+  if (await storage.fileExists(destination.relativePath)) {
+    throw new Error(`${shownDestination} already exists: pick a free new_path`)
+  }
+
+  await ensureParentFolder(storage, destination.relativePath)
+  await storage.rename(source.relativePath, destination.relativePath)
+  return { text: `Renamed ${shownSource} to ${shownDestination}` }
+}
+
+/**
+ * Names the area and storage ids a file tool call changes: the file the path
+ * argument names, and the file new_path names when the call renames it. The
+ * macro ids are the ids the editor records for the macro it holds.
+ */
+export function virtualFileChange (args: Record<string, unknown>): VirtualFileChange {
+  const source = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const newPath = optionalArg(args, 'new_path', 'string')
+  const destination = newPath === undefined ? source : resolveVirtualFilePath(newPath)
+  const storage = getStorageManager().getStorageForTarget(source.row.target)
+  return {
+    storageTarget: source.row.target,
+    fromId: storage.filePath(source.relativePath),
+    toId: storage.filePath(destination.relativePath)
+  }
 }
