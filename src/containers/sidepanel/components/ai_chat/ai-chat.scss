@@ -50,6 +50,20 @@
         font-weight: bold;
       }
 
+      // edit control after a sent prompt, and the inline editor it opens
+      .prompt-edit-button {
+        margin-left: 4px;
+        color: inherit;
+        opacity: 0.6;
+      }
+
+      .prompt-editor-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 6px;
+        margin-top: 4px;
+      }
+
       // vision image created by a save_element_image / save_relative_image
       // step, shown under its log line (see index.tsx). The checkerboard
       // shows through transparent icon crops, so a crop that grabbed mostly

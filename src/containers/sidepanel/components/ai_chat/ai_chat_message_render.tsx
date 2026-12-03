@@ -1,15 +1,29 @@
 import React from 'react'
 
-import { Button } from 'antd'
+import { Button, Input, Tooltip } from 'antd'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+// deep-path import keeps webpack from bundling the whole icon set
+import { faPen } from '@fortawesome/free-solid-svg-icons/faPen'
 
 import { openSettings } from '@/ext/common/tab'
 import { isXModuleOcrAvailable } from '@/modules/ocr'
 import { ConversationImage, ConversationItem, Sender } from './ai_conversation'
 
+// resend sent prompt `promptId` as `text`, dropping it and every later entry
+type EditPrompt = (promptId: string, text: string) => Promise<void>
+
 interface AiChatMessageItemProps {
   item: ConversationItem
   onOpenSettings: () => void
   addConversation: (sender: Sender, message: string) => void
+  // supplied while the chat's sent prompts are editable
+  onEditPrompt?: EditPrompt
+}
+
+interface AiChatPromptTextProps {
+  promptId: string
+  message: string
+  onEditPrompt: EditPrompt
 }
 
 // Minimal inline markdown for AI answers — just **bold** and `code`, the two
@@ -79,15 +93,77 @@ export const openImageFullSize = (dataUrl: string) => {
   }
 }
 
+// A sent prompt's text and its edit control. Editing turns the text into a
+// box holding it: Enter or Resend sends the edit in the prompt's place,
+// Shift+Enter inserts a newline as in the prompt box, and Escape or Cancel
+// keeps the prompt as sent.
+const AiChatPromptText = ({ promptId, message, onEditPrompt }: AiChatPromptTextProps) => {
+  const [draft, setDraft] = React.useState<string | null>(null)
+  const resend = (text: string) => {
+    // a blank edit has nothing to send
+    if (text.trim() === '') return
+    setDraft(null)
+    void onEditPrompt(promptId, text)
+  }
+  return draft === null ? (
+    <>
+      {message}
+      <Tooltip title={<>Edit and resend this message<br />Drops every later message, then sends the edited text</>}>
+        <Button className="prompt-edit-button" type="text" size="small" aria-label="Edit and resend this message" onClick={() => setDraft(message)}>
+          <FontAwesomeIcon icon={faPen} />
+        </Button>
+      </Tooltip>
+    </>
+  ) : (
+    <div className="prompt-editor">
+      <Input.TextArea
+        autoFocus
+        aria-label="Edited message"
+        autoSize={{ minRows: 1, maxRows: 6 }}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            resend(draft)
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            setDraft(null)
+          }
+        }}
+      />
+      <div className="prompt-editor-actions">
+        <Button size="small" onClick={() => setDraft(null)}>Cancel</Button>
+        <Button size="small" type="primary" disabled={draft.trim() === ''} onClick={() => resend(draft)}>Resend</Button>
+      </div>
+    </div>
+  )
+}
+
+// an entry's text: an AI answer as inline markdown, a sent prompt with its
+// edit control while prompts are editable, any other entry as logged
+const renderMessageText = (item: ConversationItem, onEditPrompt: EditPrompt | undefined): React.ReactNode => {
+  let text: React.ReactNode
+  if (item.sender === 'AI') {
+    text = renderInlineMarkdown(item.message)
+  } else if (item.promptId !== undefined && onEditPrompt !== undefined) {
+    text = <AiChatPromptText promptId={item.promptId} message={item.message} onEditPrompt={onEditPrompt} />
+  } else {
+    // a prompt saved before contexts were stored, a read-only or running chat, or a non-prompt entry
+    text = item.message
+  }
+  return text
+}
+
 // one transcript entry: sender and text, plus the settings shortcut, upsell,
 // XModule help, or vision image its message calls for
-export const AiChatMessageItem = ({ item, onOpenSettings, addConversation }: AiChatMessageItemProps) => (
+export const AiChatMessageItem = ({ item, onOpenSettings, addConversation, onEditPrompt }: AiChatMessageItemProps) => (
   <div className="ai-conversation-item">
     <div
       className={`${item.sender === 'Error' ? 'sender-error' : item.sender === 'You' ? 'sender-you' : item.sender === 'AI' ? 'sender-ai' : 'sender-action'}`}
     >
       <span className="sender">{`${item.sender}: `}</span>
-      {item.sender === 'AI' ? renderInlineMarkdown(item.message) : item.message}
+      {renderMessageText(item, onEditPrompt)}
       {/* shortcut into the AI settings tab: missing/invalid API
           key errors, missing local model name, and the loop-limit
           notice (the max-loops setting lives there too) */}
