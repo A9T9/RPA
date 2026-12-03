@@ -86,13 +86,16 @@ type ResourceFileStore = {
   storageTarget: StorageTarget
 }
 
+/** The CSV/TXT tab's resource file area, read by name in localStorageExport's text branch */
+const CSV_FILE_STORE: ResourceFileStore = { id: 'csv', ext: /\.(csv|txt)$/i, defaultExt: '.txt', label: 'the CSV/TXT tab', storageTarget: StorageTarget.CSV }
+
 /**
  * The resource file areas in name-resolution order, shared by uiv.files and
  * localStorageExport. Screenshots is probed first, so a collision keeps
  * resolving the way it always did for callers that never knew Vision existed.
  */
 export const RESOURCE_FILE_STORES: readonly ResourceFileStore[] = [
-  { id: 'csv', ext: /\.(csv|txt)$/i, defaultExt: '.txt', label: 'the CSV/TXT tab', storageTarget: StorageTarget.CSV },
+  CSV_FILE_STORE,
   { id: 'screenshots', ext: /\.png$/i, defaultExt: '.png', label: 'the Screenshots tab', storageTarget: StorageTarget.Screenshot },
   { id: 'vision', ext: /\.png$/i, defaultExt: '.png', label: 'the Vision tab', storageTarget: StorageTarget.Vision }
 ]
@@ -1782,7 +1785,6 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
   const { cmd, target: target_, value, extra } = command
   const target = target_ as string
   const vars = getVarsInstance()
-  const csvStorage = getStorageManager().getCSVStorage()
   const getTcPlayer = () => PlayerInstance.getInstance()
   const playerState = getTcPlayer().getState()
 
@@ -2240,7 +2242,9 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
       }
 
       // .csv and .txt share one store (the CSV/TXT tab) — both export from it
-      if (/\.(csv|txt)$/i.test(target)) {
+      if (CSV_FILE_STORE.ext.test(target)) {
+        const csvStorage = getStorageManager().getStorageForTarget(CSV_FILE_STORE.storageTarget)
+
         return csvStorage.exists(target).then((existed) => {
           if (!existed) throw new Error(`${target} doesn't exist`)
 
@@ -2252,7 +2256,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
             const type = /\.csv$/i.test(target) ? 'text/csv' : 'text/plain'
             return saveToDownloads(new Blob([text], { type }), target).then(() => {
               if (deleteAfterExport) {
-                csvStorage.remove(target).then(() => store.dispatch(act.listCSV()))
+                csvStorage.remove(target).then(() => store.dispatch(act.listStorageTargetFiles(CSV_FILE_STORE.storageTarget)))
               }
 
               return result
@@ -2269,10 +2273,12 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
       // still tried FIRST, so a name that always resolved there keeps
       // resolving there; uivStore rides in from uiv.files.exportToDownloads
       // when the caller named a tab explicitly.
-      if (/\.png$/i.test(target)) {
+      const pngFileStores = RESOURCE_FILE_STORES.filter((fileStore) => fileStore !== CSV_FILE_STORE && fileStore.ext.test(target))
+
+      if (pngFileStores.length > 0) {
         const wantedStore = (command as any).uivStore
-        const pngStores = RESOURCE_FILE_STORES
-          .filter((fileStore) => fileStore.ext.test(target) && (!wantedStore || fileStore.id === wantedStore))
+        const pngStores = pngFileStores
+          .filter((fileStore) => !wantedStore || fileStore.id === wantedStore)
           .map((fileStore) => ({ fileStore, storage: getStorageManager().getStorageForTarget(fileStore.storageTarget) }))
 
         const findStore = async () => {
