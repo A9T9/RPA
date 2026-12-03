@@ -30,7 +30,7 @@ import { transpileScript } from '@/modules/js_transpile'
 import { installEvaluateFunctionSource } from '@/modules/evaluate_function'
 import { frameMergedPosition, locateMergedLine, resolveIncludes } from '@/modules/js_includes'
 import { getOcrResponse, guardOcrSettings } from '@/modules/ocr'
-import { askBackgroundToRunCommand, runCsFreeCommands, getCdpInputFallbackCount } from '@/modules/run_command'
+import { askBackgroundToRunCommand, runCsFreeCommands, getCdpInputFallbackCount, RESOURCE_FILE_STORES } from '@/modules/run_command'
 import { isCdpInputAvailable, isCdpAttached, primeCdpAttach, holdCdpAttachDuringRun, cdpEvaluate, sendCdpWheelEvent, sendCdpKeyEvent, releaseCdpKeys } from '@/services/cdp_input'
 import { pickBridgeTab, setBridgeTab } from '@/common/tab_utils'
 import { getLastDownloadPath, getLastDownloadInfo } from '@/common/last_download'
@@ -4773,7 +4773,7 @@ async function ocrReadText (args) {
     if (resolved.missingFrom) {
       throw new Error(`uiv.ocr.read: image '${resolved.fileName}' is not stored — looked in ${resolved.missingFrom.map(s => s.label).join(' and ')}. uiv.shot.viewport/page/element/desktop capture one; uiv.files.list() shows what exists`)
     }
-    const stored = await resolved.fileStore.get().read(resolved.fileName, 'DataURL')
+    const stored = await getStorageManager().getStorageForTarget(resolved.fileStore.storageTarget).read(resolved.fileName, 'DataURL')
     const imageDataUrl = rect ? await subImage(stored, rect) : stored
     const { response } = await getOcrResponse({
       ocrApiTimeout: config.ocr.apiTimeout,
@@ -5016,21 +5016,13 @@ async function textWriteRaw (name, text) {
 // back a name and uiv.files.remove(name) takes it, with the caller never
 // working out which kind of file it was; making vision images the one case
 // that needs a flag would have broken exactly the verb that motivated this.
-// Screenshots is probed first, so a collision keeps resolving the way it
-// always did for callers that never knew Vision existed.
-const FILE_STORES = [
-  { id: 'csv', ext: /\.(csv|txt)$/i, defaultExt: '.txt', label: 'the CSV/TXT tab', get: () => getStorageManager().getCSVStorage(), storageTarget: StorageTarget.CSV },
-  { id: 'screenshots', ext: /\.png$/i, defaultExt: '.png', label: 'the Screenshots tab', get: () => getStorageManager().getScreenshotStorage(), storageTarget: StorageTarget.Screenshot },
-  { id: 'vision', ext: /\.png$/i, defaultExt: '.png', label: 'the Vision tab', get: () => getStorageManager().getVisionStorage(), storageTarget: StorageTarget.Vision }
-]
-
-const STORE_IDS = FILE_STORES.map(s => s.id)
+const STORE_IDS = RESOURCE_FILE_STORES.map(s => s.id)
 
 // every store whose extension matches — one for .csv/.txt, two for .png
-const fileStoresFor = (fileName) => FILE_STORES.filter(s => s.ext.test(fileName))
+const fileStoresFor = (fileName) => RESOURCE_FILE_STORES.filter(s => s.ext.test(fileName))
 
 const storeById = (id, fn) => {
-  const hit = FILE_STORES.find(s => s.id === id)
+  const hit = RESOURCE_FILE_STORES.find(s => s.id === id)
   if (!hit) {
     throw new Error(`${fn}: unknown {store: '${id}'} — the stores are ${STORE_IDS.map(s => `'${s}'`).join(', ')} ('vision' holds the images uiv.findImage matches, 'screenshots' the captures)`)
   }
@@ -5068,7 +5060,7 @@ async function resolveStoredFile (name, fn, soft, storeId) {
   if (candidates.length > 1) {
     const hits = []
     for (const s of candidates) {
-      if (await s.get().exists(n)) hits.push(s)
+      if (await getStorageManager().getStorageForTarget(s.storageTarget).exists(n)) hits.push(s)
     }
     if (hits.length === 1) return { fileName: n, fileStore: hits[0] }
     if (hits.length > 1) {
@@ -5091,12 +5083,12 @@ async function resolveStoredFile (name, fn, soft, storeId) {
   for (const ext of ['.txt', '.csv', '.png']) {
     const candidate = n + ext
     for (const fileStore of fileStoresFor(candidate)) {
-      if (await fileStore.get().exists(candidate)) return { fileName: candidate, fileStore }
+      if (await getStorageManager().getStorageForTarget(fileStore.storageTarget).exists(candidate)) return { fileName: candidate, fileStore }
     }
   }
   // nothing matched — fall back to the .txt default so the caller reports one
   // concrete missing name instead of four maybes
-  return soft ? null : { fileName: `${n}.txt`, fileStore: FILE_STORES[0] }
+  return soft ? null : { fileName: `${n}.txt`, fileStore: RESOURCE_FILE_STORES[0] }
 }
 
 // ---------------------------------------------------------------------------
@@ -7240,7 +7232,7 @@ async function dispatchBridgeInner (op, args) {
       // give, and {store} is honoured. The resolved tab rides along in the
       // command's own fields — no classic-syntax token for it to get wrong.
       const { fileName, fileStore, missingFrom } = await resolveStoredFile(args.name, 'uiv.files.exportToDownloads', false, args.store)
-      if (!(await fileStore.get().exists(fileName))) {
+      if (!(await getStorageManager().getStorageForTarget(fileStore.storageTarget).exists(fileName))) {
         const where = missingFrom ? ` (looked in ${missingFrom.map(s => s.label).join(' and ')})` : ''
         throw new Error(`uiv.files.exportToDownloads: '${fileName}' does not exist${where} — uiv.files.list() shows what is there, uiv.files.exists('${fileName}') tests without throwing`)
       }
@@ -7539,8 +7531,8 @@ async function dispatchBridgeInner (op, args) {
       // every store, one flat list of FILE names — folders are entries too
       // (Entry carries isDirectory), and a folder is not something the other
       // uiv.files verbs can act on. {store} narrows it to one tab.
-      const stores = args.store ? [storeById(args.store, 'uiv.files.list')] : FILE_STORES
-      const lists = await Promise.all(stores.map(s => s.get().list()))
+      const stores = args.store ? [storeById(args.store, 'uiv.files.list')] : RESOURCE_FILE_STORES
+      const lists = await Promise.all(stores.map(s => getStorageManager().getStorageForTarget(s.storageTarget).list()))
       const names = lists.reduce((all, files) => {
         return all.concat((files || []).filter(f => !f.isDirectory).map(f => f.name))
       }, [])
@@ -7551,19 +7543,19 @@ async function dispatchBridgeInner (op, args) {
 
     case 'filesExists': {
       const hit = await resolveStoredFile(args.name, 'uiv.files.exists', true, args.store)
-      return asValue(hit ? await hit.fileStore.get().exists(hit.fileName) : false)
+      return asValue(hit ? await getStorageManager().getStorageForTarget(hit.fileStore.storageTarget).exists(hit.fileName) : false)
     }
 
     case 'filesRemove': {
       const { fileName, fileStore, missingFrom } = await resolveStoredFile(args.name, 'uiv.files.remove', false, args.store)
-      if (!(await fileStore.get().exists(fileName))) {
+      if (!(await getStorageManager().getStorageForTarget(fileStore.storageTarget).exists(fileName))) {
         const where = missingFrom ? ` (looked in ${missingFrom.map(s => s.label).join(' and ')})` : ''
         throw new Error(`uiv.files.remove: '${fileName}' does not exist${where} — uiv.files.list() shows what is there, uiv.files.exists('${fileName}') tests without throwing`)
       }
       // awaited, unlike the classic #DeleteAfterExport, which fires the remove
       // and returns: a script that deletes a file and asks for it on the next
       // line must not still find it
-      await fileStore.get().remove(fileName)
+      await getStorageManager().getStorageForTarget(fileStore.storageTarget).remove(fileName)
       store.dispatch(act.listStorageTargetFiles(fileStore.storageTarget))
       return asValue(fileName)
     }
@@ -7612,7 +7604,7 @@ async function textSearchOnce (args) {
     if (resolved.missingFrom) {
       throw new Error(`uiv.ocr.findText: image '${resolved.fileName}' is not stored — looked in ${resolved.missingFrom.map(s => s.label).join(' and ')}. uiv.shot.viewport/page/element/desktop capture one; uiv.files.list() shows what exists`)
     }
-    const stored = await resolved.fileStore.get().read(resolved.fileName, 'DataURL')
+    const stored = await getStorageManager().getStorageForTarget(resolved.fileStore.storageTarget).read(resolved.fileName, 'DataURL')
     const imageDataUrl = rect ? await subImage(stored, rect) : stored
     const { response } = await getOcrResponse({
       ocrApiTimeout: config.ocr.apiTimeout,
