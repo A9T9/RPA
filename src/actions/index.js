@@ -2,7 +2,7 @@
 
 import { message } from 'antd'
 import { type3, types as T } from './action_types'
-import { pick, until, on, map, compose, uid, delay, loadCsv, loadImage, withFileExtension, validateStandardName } from '../common/utils'
+import { pick, until, on, map, compose, uid, delay, loadCsv, loadImage, withFileExtension, validateStandardName, ensureExtName } from '../common/utils'
 import csIpc from '../common/ipc/ipc_cs'
 import storage from '../common/storage'
 import { getStorageManager, StorageTarget, StorageStrategyType } from '../services/storage'
@@ -1193,6 +1193,63 @@ export function listVisions () {
       log.error('listVisions error', e)
       return Promise.reject(e)
     })
+  }
+}
+
+/**
+ * Rename a Visual tab image to a typed name, giving it .png when it lacks it, and refresh the image list.
+ * @param {string} oldName - stored image file name
+ * @param {string} newName - name typed in the image list
+ * @returns {Function} thunk resolving after the rename; on a storage error it shows the error and rejects with it
+ */
+export function renameVision (oldName, newName) {
+  return (dispatch) => {
+    return getStorageManager()
+    .getVisionStorage()
+    .rename(oldName, ensureExtName('.png', newName))
+    .then(() => {
+      message.success('Successfully renamed')
+      dispatch(listVisions())
+    })
+    .catch(e => {
+      message.error(e.message)
+      throw e
+    })
+  }
+}
+
+/**
+ * Check a name typed for a Visual tab image: a valid standard base name no stored image holds.
+ * @param {string} name - typed image file name
+ * @returns {Function} thunk resolving true for a usable name, else false after showing the reason
+ */
+export function isVisionNameValid (name) {
+  return () => {
+    return Promise.resolve(
+      withFileExtension(name, (baseName) => {
+        try {
+          validateStandardName(baseName, true)
+        } catch (e) {
+          message.error(e.message)
+          throw e
+        }
+        return baseName
+      })
+    )
+    .then(
+      () => {
+        return getStorageManager()
+        .getVisionStorage()
+        .exists(name)
+        .then(result => {
+          if (result) {
+            message.error(`'${name}' already exists`)
+          }
+          return !result
+        })
+      },
+      () => false
+    )
   }
 }
 
