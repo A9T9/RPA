@@ -697,10 +697,7 @@ class DashboardBottom extends React.Component {
           style={{ height: '30%' }}
           onChange={key => {
             this.setState({ activeTabForLogScreenshot: key })
-
-            if (key === 'Screenshots') {
-              this.props.listScreenshots()
-            }
+            this.props.listResourceTabFiles(key)
           }}
           items={[
             {
