@@ -9,8 +9,8 @@ import { State } from '@/reducers/state'
 import './ai-chat.scss'
 import {
   CHAT_TITLE_MAX_LENGTH, ChatAccess, ChatNotice, ChatRecord, ConversationImage, ConversationItem, Sender,
-  acquireChatLock, announceChat, cloneChat, deleteChat, getChat, listChats, renameChat, runWithChatLock, saveChat,
-  waitForChatLock, watchChat
+  acquireChatLock, announceChat, cloneChat, deleteChat, deletePromptContexts, getChat, getPromptContext, listChats,
+  renameChat, runWithChatLock, saveChat, savePromptContext, waitForChatLock, watchChat
 } from './ai_conversation'
 import { registerChatForBridge } from './bridge_hook'
 import { chatIdFromLocation, writeChatIdToLocation } from './ai_chat_location'
@@ -456,17 +456,18 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   }
 
   addConversation = (sender: Sender, message: string, isError?: boolean, image?: ConversationImage) => {
+    this.appendConversationItem({
+      sender,
+      message,
+      image
+    })
+  }
+
+  appendConversationItem = (item: ConversationItem) => {
     // functional update — several log calls can land before a re-render, and
     // spreading this.state.conversation would drop all but the last of them
     this.setState((prev) => ({
-      conversation: [
-        ...prev.conversation,
-        {
-          sender,
-          message,
-          image
-        }
-      ]
+      conversation: [...prev.conversation, item]
     }), this.storeChat)
     // scrolling happens in componentDidUpdate (stick-to-bottom)
   }
@@ -511,16 +512,30 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     // consent gate: without an explicit choice the default provider would be
     // the free tier, and nothing may be sent to its server before the opt-in
     if (isFreeTierConsentPending(this.props.config)) {
-      this.addConversation('AI', 'Please choose your AI setup first (see above): the free Ui.Vision AI, or your own AI in the settings.')
+      this.addConsentNotice()
       return
     }
 
-    this.addConversation('You', prompt)
+    this.setState({ aiPromptText: '' })
+    return this.startTurn(prompt)
+  }
+
+  // ask the user to choose an AI setup before anything is sent
+  addConsentNotice = () => {
+    this.addConversation('AI', 'Please choose your AI setup first (see above): the free Ui.Vision AI, or your own AI in the settings.')
+  }
+
+  // send PROMPT as the chat's next turn under the agent's current model context
+  startTurn = (prompt: string) => {
+    // keep the model context this prompt is sent under, so an edit of it
+    // resends from that point
+    const promptId = crypto.randomUUID()
+    void savePromptContext(this.state.chatId, promptId, this.getMacroAgentService().exportHistory())
+    this.appendConversationItem({ sender: 'You', message: prompt, promptId })
     this.running = true
     const runSeq = ++this.runSeq
     this.setState({
       processRunning: true,
-      aiPromptText: '',
       statusText: 'Starting'
     })
 
@@ -540,6 +555,36 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
         this.recordAgentHistory()
         this.addConversation('Error', error.message, true)
       })
+  }
+
+  // inline edit of sent prompt PROMPT_ID: drop it and every later transcript
+  // entry, hand the agent the model context the prompt was first sent under,
+  // and send TEXT in its place
+  editPrompt = async (promptId: string, text: string) => {
+    const chatId = this.state.chatId
+    const context = await getPromptContext(chatId, promptId)
+    const index = this.state.conversation.findIndex((item) => item.promptId === promptId)
+    if (context === undefined) {
+      message.error(`No model context is stored for prompt ${promptId} of chat ${chatId}, so the edit cannot resend from that point`)
+    } else if (index === -1) {
+      message.warning('The edited prompt left the chat on screen before it could be resent')
+    } else if (this.state.processRunning || this.state.access !== 'owner') {
+      message.warning('The edited prompt was not resent: a turn is running, or another tab owns this chat')
+    } else if (isFreeTierConsentPending(this.props.config)) {
+      this.addConsentNotice()
+    } else {
+      this.dropPromptContexts(this.state.conversation.slice(index))
+      this.getMacroAgentService().importHistory(context)
+      this.agentSnapshot = context
+      this.setState((prev) => ({ conversation: prev.conversation.slice(0, index) }), () => void this.startTurn(text))
+    }
+  }
+
+  // remove the stored model contexts of the prompts among ITEMS, which are
+  // leaving the transcript
+  dropPromptContexts = (items: ConversationItem[]) => {
+    const promptIds = items.flatMap((item) => (item.promptId === undefined ? [] : [item.promptId]))
+    void deletePromptContexts(this.state.chatId, promptIds)
   }
 
   stop = () => {
@@ -675,6 +720,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   // wipe only the visible transcript — the agent keeps its session/context
   // (unlike newChat, which starts a fresh conversation with the model)
   clearChat = () => {
+    this.dropPromptContexts(this.state.conversation)
     this.setState({
       conversation: []
     }, this.storeChat)
@@ -694,6 +740,8 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   renderChatPane() {
     // a viewer page, or one whose lock request is pending, shows its chat read-only
     const readOnly = this.state.access !== 'owner'
+    // a sent prompt is editable on the owner page between turns
+    const onEditPrompt = readOnly || this.state.processRunning ? undefined : this.editPrompt
     return (
       <>
         <div className="ai-chat">
@@ -705,7 +753,7 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
                 : null}
             {!this.state.debugProviderChoice && this.state.conversation.map((item, i) => {
               return (
-                <AiChatMessageItem key={i} item={item} onOpenSettings={this.openAiSettings} addConversation={this.addConversation} />
+                <AiChatMessageItem key={item.promptId ?? i} item={item} onOpenSettings={this.openAiSettings} addConversation={this.addConversation} onEditPrompt={onEditPrompt} />
               )
             })}
           </div>

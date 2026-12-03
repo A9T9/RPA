@@ -18,6 +18,8 @@ export interface ConversationItem {
   sender: Sender
   message: string
   image?: ConversationImage
+  // a sent prompt's key to the model context stored when it was sent
+  promptId?: string
 }
 
 // One saved chat: what the panel shows plus the model context of its last
@@ -31,11 +33,21 @@ export interface ChatRecord {
   agent: AgentHistory
 }
 
+// The model context chat `chatId` held when it sent prompt `promptId`, so an
+// edited prompt resends from the context the original saw.
+export interface PromptContext {
+  chatId: string
+  promptId: string
+  agent: AgentHistory
+}
+
 // Saved chats live in their own IndexedDB database, apart from the macro
 // store in src/models/db.js, so neither schema versions with the other.
 const chatDb = new Dexie('uiv-ai-chat')
 chatDb.version(1).stores({ chats: 'id,updatedAt' })
+chatDb.version(2).stores({ promptContexts: '[chatId+promptId],chatId' })
 const chatTable: Table<ChatRecord, string> = chatDb.table('chats')
+const promptContextTable: Table<PromptContext, [string, string]> = chatDb.table('promptContexts')
 
 // What the owner page of a chat tells the chat's viewer pages: it saved the
 // chat, or its run status changed, null once the run settles.
@@ -87,17 +99,37 @@ export const listChats = (): Promise<ChatRecord[]> => chatTable.orderBy('updated
 export const renameChat = async (id: string, title: string): Promise<boolean> =>
   (await chatTable.update(id, { title })) === 1
 
-/** Remove chat `id` from history; a missing id leaves the store unchanged. */
-export const deleteChat = (id: string): Promise<void> => chatTable.delete(id)
+/** Remove chat `id` and its prompt contexts from history; a missing id leaves the store unchanged. */
+export const deleteChat = (id: string): Promise<void> =>
+  chatDb.transaction('rw', chatTable, promptContextTable, async () => {
+    await chatTable.delete(id)
+    await promptContextTable.where('chatId').equals(id).delete()
+  })
+
+/** Store `agent` as the model context chat `chatId` held when it sent prompt `promptId`. */
+export const savePromptContext = async (chatId: string, promptId: string, agent: AgentHistory): Promise<void> => {
+  await promptContextTable.put({ chatId, promptId, agent })
+}
+
+/** Read the model context prompt `promptId` of chat `chatId` was sent under; undefined when none is stored. */
+export const getPromptContext = async (chatId: string, promptId: string): Promise<AgentHistory | undefined> => {
+  const stored = await promptContextTable.get([chatId, promptId])
+  return stored?.agent
+}
+
+/** Remove the contexts of prompts `promptIds` in chat `chatId`; ids with none stored leave the store unchanged. */
+export const deletePromptContexts = (chatId: string, promptIds: string[]): Promise<void> =>
+  promptContextTable.bulkDelete(promptIds.map((promptId): [string, string] => [chatId, promptId]))
 
 /**
  * Store a copy of chat `id` under a new id and resolve that id. The copy
- * keeps the stored transcript and the model context of the original's last
- * finished turn, takes the original's title marked as a copy, and enters
- * History as a new chat. Rejects when no chat with that id is stored.
+ * keeps the stored transcript, the context each of its prompts was sent
+ * under, and the model context of the original's last finished turn, takes
+ * the original's title marked as a copy, and enters History as a new chat.
+ * Rejects when no chat with that id is stored.
  */
 export const cloneChat = (id: string): Promise<string> =>
-  chatDb.transaction('rw', chatTable, async () => {
+  chatDb.transaction('rw', chatTable, promptContextTable, async () => {
     const stored = await chatTable.get(id)
     if (stored === undefined) {
       throw new Error(`cannot clone chat ${id}: no chat with that id is stored`)
@@ -105,6 +137,8 @@ export const cloneChat = (id: string): Promise<string> =>
     const cloneId = crypto.randomUUID()
     const createdAt = Date.now()
     await chatTable.put({ ...stored, id: cloneId, title: `${stored.title} (copy)`, createdAt, updatedAt: createdAt })
+    const contexts = await promptContextTable.where('chatId').equals(id).toArray()
+    await promptContextTable.bulkPut(contexts.map((context) => ({ ...context, chatId: cloneId })))
     return cloneId
   })
 
