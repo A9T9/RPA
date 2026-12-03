@@ -12,7 +12,7 @@ import Ext from '@/common/web_extension'
 import log from '@/common/log'
 import FileSaver from '@/common/lib/file_saver'
 import { getVarsInstance, createVarsFilter } from '@/common/variables'
-import { cn, setIn, dataURItoBlob, uniqueName, ensureExtName, sanitizeFileName, validateStandardName, withFileExtension } from '@/common/utils'
+import { cn, setIn, dataURItoBlob, uniqueName, sanitizeFileName } from '@/common/utils'
 import { getStorageManager, StorageManagerEvent } from '@/services/storage'
 import { renderLogType } from '@/common/macro_log'
 import * as actions from '@/actions'
@@ -212,48 +212,6 @@ class DashboardBottom extends React.Component {
 
   viewVision = (filePath) => {
     window.open(`./vision_editor.html?vision=${filePath}`, '', 'width=600,height=500,scrollbars=true')
-  }
-
-  renameVision = (oldName, newName) => {
-    return getStorageManager()
-    .getVisionStorage()
-    .rename(oldName, ensureExtName('.png', newName))
-    .then(() => {
-      message.success('Successfully renamed')
-      this.props.listVisions()
-    })
-    .catch(e => {
-      message.error(e.message)
-      throw e
-    })
-  }
-
-  isVisionNameValid = (name) => {
-    return Promise.resolve(
-      withFileExtension(name, (baseName) => {
-        try {
-          validateStandardName(baseName, true)
-        } catch (e) {
-          message.error(e.message)
-          throw e
-        }
-        return baseName
-      })
-    )
-    .then(
-      () => {
-        return getStorageManager()
-        .getVisionStorage()
-        .exists(name)
-        .then(result => {
-          if (result) {
-            message.error(`'${name}' already exists`)
-          }
-          return !result
-        })
-      },
-      () => false
-    )
   }
 
   duplicateVision = (name) => {
@@ -577,8 +535,8 @@ class DashboardBottom extends React.Component {
         visions={this.props.visions}
         intersectRoot={this.$dom}
         query={this.state.searchImageText}
-        isNameValid={this.isVisionNameValid}
-        renameVision={this.renameVision}
+        isNameValid={this.props.isVisionNameValid}
+        renameVision={this.props.renameVision}
         viewVision={this.viewVision}
         duplicateVision={this.duplicateVision}
         deleteVision={this.deleteVision}
