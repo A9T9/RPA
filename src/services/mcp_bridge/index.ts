@@ -16,6 +16,7 @@ import { captureScreenShot } from '@/modules/helper'
 import { getMacroFileNodeList } from '@/recomputed'
 import { store } from '@/redux'
 import { getStorageManager } from '@/services/storage'
+import { describeOcrEngineNumbers, isOcrEngineNumber } from '@/services/ocr'
 import { DEFAULT_MACRO_AGENT_SYSTEM_PROMPT } from '@/services/ai/macro_agent/service'
 import { getChatForBridge } from '@/containers/sidepanel/components/ai_chat/bridge_hook'
 import { isDevTestBrowser } from './detect'
@@ -809,8 +810,8 @@ class McpBridgeClient {
           }
           if (a.ocr_engine !== undefined) {
             const n = Number(a.ocr_engine)
-            if (![1, 2, 3, 90, 98, 99].includes(n)) {
-              reply({ text: `Error: ocr_engine must be one of 1, 2, 3 (OCR.Space), 90 (AI provider), 98 (built-in cross-platform), 99 (OS reader), got "${a.ocr_engine}".`, isError: true })
+            if (!isOcrEngineNumber(n)) {
+              reply({ text: `Error: ocr_engine must be one of ${describeOcrEngineNumbers()}, got "${a.ocr_engine}".`, isError: true })
               break
             }
             upd.ocrEngine = n

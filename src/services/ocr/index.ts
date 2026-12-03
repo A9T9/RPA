@@ -22,10 +22,12 @@ import { getXModule2API } from '../xmodules2/native'
 import { base64 } from '../../common/base64'
 
 // One classic OCR engine: the number Settings and classic macros store, the
-// names a JS script writes for it (listed in errors), the names still
-// accepted but left unlisted, and whether it reads through OCR.Space
+// label error messages give that number, the names a JS script writes for it
+// (listed in errors), the names still accepted but left unlisted, and whether
+// it reads through OCR.Space
 interface OcrEngineRow {
   number: number
+  label: string
   names: readonly string[]
   deprecatedNames: readonly string[]
   ocrSpace: boolean
@@ -83,14 +85,14 @@ const OS_LOCAL_OCR_ENGINE_NAMES = { windows: 'builtin_win', mac: 'builtin_mac' }
 const OCR_ENGINE_ROWS: readonly OcrEngineRow[] = [
   // cross-platform ocrs in the XModule host, the same recognition on every
   // OS; 'javascript' names the removed Tesseract engine
-  { number: 98, names: ['builtin'], deprecatedNames: ['javascript'], ocrSpace: false },
+  { number: 98, label: 'built-in cross-platform', names: ['builtin'], deprecatedNames: ['javascript'], ocrSpace: false },
   // OS reader: Windows.Media.Ocr or Apple Vision
-  { number: 99, names: Object.values(OS_LOCAL_OCR_ENGINE_NAMES), deprecatedNames: ['xmodule'], ocrSpace: false },
+  { number: 99, label: 'OS reader', names: Object.values(OS_LOCAL_OCR_ENGINE_NAMES), deprecatedNames: ['xmodule'], ocrSpace: false },
   // the configured AI provider as OCR engine (task 'aiocr')
-  { number: 90, names: ['aiprovider'], deprecatedNames: [], ocrSpace: false },
-  { number: 1, names: ['ocrspace_engine1'], deprecatedNames: [], ocrSpace: true },
-  { number: 2, names: ['ocrspace_engine2'], deprecatedNames: [], ocrSpace: true },
-  { number: 3, names: ['ocrspace_engine3'], deprecatedNames: [], ocrSpace: true }
+  { number: 90, label: 'AI provider', names: ['aiprovider'], deprecatedNames: [], ocrSpace: false },
+  { number: 1, label: 'OCR.Space', names: ['ocrspace_engine1'], deprecatedNames: [], ocrSpace: true },
+  { number: 2, label: 'OCR.Space', names: ['ocrspace_engine2'], deprecatedNames: [], ocrSpace: true },
+  { number: 3, label: 'OCR.Space', names: ['ocrspace_engine3'], deprecatedNames: [], ocrSpace: true }
 ]
 
 // BCP-47 tag for an OCR.space language code — what the OS engines (and the
@@ -150,6 +152,35 @@ export const listedOcrEngineNames = (): readonly string[] =>
  */
 export const isOcrSpaceEngine = (engineNumber: number): boolean =>
   OCR_ENGINE_ROWS.some((engine) => engine.ocrSpace && engine.number === engineNumber)
+
+/**
+ * Return whether a classic engine number selects any engine.
+ */
+export const isOcrEngineNumber = (engineNumber: number): boolean =>
+  OCR_ENGINE_ROWS.some((engine) => engine.number === engineNumber)
+
+/**
+ * Return the classic engine numbers in ascending order, each run of
+ * neighbours sharing a label followed by that label, eg
+ * '1, 2, 3 (OCR.Space), 90 (AI provider)'.
+ */
+export const describeOcrEngineNumbers = (): string => {
+  const sortedRows = [...OCR_ENGINE_ROWS].sort((a, b) => a.number - b.number)
+  const labelGroups: { label: string, numbers: number[] }[] = []
+
+  for (const row of sortedRows) {
+    const lastGroup = labelGroups[labelGroups.length - 1]
+
+    // A row continues the previous run when it shares its label; otherwise
+    // (first row, or a new label) it opens a run
+    if (lastGroup !== undefined && lastGroup.label === row.label) {
+      lastGroup.numbers.push(row.number)
+    } else {
+      labelGroups.push({ label: row.label, numbers: [row.number] })
+    }
+  }
+  return labelGroups.map((group) => `${group.numbers.join(', ')} (${group.label})`).join(', ')
+}
 
 // Which OCR.space language codes the local OS OCR can read right now, from
 // the host's ocr_language_list (BCP-47 tags, e.g. Windows: the languages
