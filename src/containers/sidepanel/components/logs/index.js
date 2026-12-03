@@ -10,7 +10,7 @@ import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import M from '@/common/messages'
 import { getShouldLoadResources, isPlaying } from '@/recomputed'
-import { StorageManagerEvent, StorageTarget, getStorageManager } from '@/services/storage'
+import { StorageManagerEvent, getStorageManager } from '@/services/storage'
 import config from '@/config'
 import { ResourceNotLoaded } from '@/containers/common/resource_not_loaded'
 import { RunBy } from '@/reducers/state'
@@ -18,13 +18,6 @@ import { CsvList } from '@/containers/dashboard/bottom/csv_list'
 import { ScreenshotList } from '@/containers/dashboard/bottom/screenshot_list'
 import { VisionList } from '@/containers/dashboard/bottom/vision_list'
 import LogList from './log_list'
-
-// storage area behind each Data sub-tab that lists files
-const STORAGE_TARGET_BY_DATA_TAB = {
-  Screenshots: StorageTarget.Screenshot,
-  CSV: StorageTarget.CSV,
-  Vision: StorageTarget.Vision
-}
 
 // The "Data" tab: everything the IDE's bottom panel offers, reachable without
 // opening the IDE — Logs plus the Screenshots / CSV / Visual resource lists.
@@ -44,18 +37,7 @@ class DataTab extends React.Component {
 
   onChangeSubTab = (key) => {
     this.props.updateUI({ dataTab: key })
-    this.refreshListFor(key)
-  }
-
-  // the IDE refreshes these lists from its own lifecycle; the side panel has
-  // to trigger them itself when a list becomes visible
-  refreshListFor = (key) => {
-    const target = STORAGE_TARGET_BY_DATA_TAB[key]
-
-    // the Logs sub-tab lists no storage files
-    if (target === undefined) return
-
-    return this.props.listStorageTargetFiles(target)
+    this.props.listResourceTabFiles(key)
   }
 
   componentDidMount () {
@@ -63,7 +45,7 @@ class DataTab extends React.Component {
       this.forceUpdate()
     })
 
-    this.refreshListFor(this.getActiveSubTab())
+    this.props.listResourceTabFiles(this.getActiveSubTab())
 
     // resolve after mount: the scroll container is an ancestor rendered by
     // the surrounding sidepanel Tabs

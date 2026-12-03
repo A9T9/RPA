@@ -41,6 +41,14 @@ const LIST_ACTION_BY_STORAGE_TARGET = {
   [StorageTarget.Vision]: listVisions
 }
 
+// storage area behind each side panel Data sub-tab and dashboard bottom panel
+// tab that lists files; both panels key their tabs alike
+const STORAGE_TARGET_BY_RESOURCE_TAB = {
+  Screenshots: StorageTarget.Screenshot,
+  CSV: StorageTarget.CSV,
+  Vision: StorageTarget.Vision
+}
+
 const saveEditing = ({ dispatch, getState }) => {
   const state  = getState()
   const { editing, isDraggingCommand } = state.editor
@@ -1241,6 +1249,24 @@ export function listStorageTargetFiles (target) {
   }
 
   return listAction()
+}
+
+/**
+ * Refreshes the resource file list a side panel Data sub-tab or dashboard
+ * bottom panel tab shows as it comes into view.
+ *
+ * @param {string} tabKey  key of the tab coming into view
+ * @returns a thunk dispatching the tab's list refresh
+ */
+export function listResourceTabFiles (tabKey) {
+  return (dispatch) => {
+    const storageTarget = STORAGE_TARGET_BY_RESOURCE_TAB[tabKey]
+
+    // tabs listing no storage files, eg Logs and Variables, refresh nothing
+    if (storageTarget === undefined) return
+
+    return dispatch(listStorageTargetFiles(storageTarget))
+  }
 }
 
 /**
