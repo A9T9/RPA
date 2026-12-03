@@ -1288,37 +1288,55 @@ export function renameVision (oldName, newName) {
 }
 
 /**
+ * Validate a Visual tab image base name as a standard name, showing the violation before rethrowing it.
+ * @param {string} baseName - image file name without its extension
+ * @throws {Error} the standard-name violation, after it is shown
+ */
+function validateVisionBaseName (baseName) {
+  try {
+    validateStandardName(baseName, true)
+  } catch (e) {
+    message.error(e.message)
+    throw e
+  }
+}
+
+/**
+ * Show a conflict when a stored Visual tab image already holds a file name.
+ * @param {string} fullName - image file name with its extension
+ * @returns {Promise<Error|undefined>} the conflict error shown, or undefined for a free name
+ */
+function reportVisionNameConflict (fullName) {
+  return getStorageManager()
+  .getVisionStorage()
+  .exists(fullName)
+  .then(exists => {
+    if (exists) {
+      const conflict = new Error(`'${fullName}' already exists`)
+      message.error(conflict.message)
+      return conflict
+    } else {
+      // a name no stored image holds has no conflict
+      return undefined
+    }
+  })
+}
+
+/**
  * Check a name typed for a Visual tab image: a valid standard base name no stored image holds.
  * @param {string} name - typed image file name
- * @returns {Function} thunk resolving true for a usable name, else false after showing the reason
+ * @returns {Function} thunk resolving true for a usable name, else false after showing the conflict; it throws an invalid base name after showing it
  */
 export function isVisionNameValid (name) {
   return () => {
     return Promise.resolve(
       withFileExtension(name, (baseName) => {
-        try {
-          validateStandardName(baseName, true)
-        } catch (e) {
-          message.error(e.message)
-          throw e
-        }
+        validateVisionBaseName(baseName)
         return baseName
       })
     )
-    .then(
-      () => {
-        return getStorageManager()
-        .getVisionStorage()
-        .exists(name)
-        .then(result => {
-          if (result) {
-            message.error(`'${name}' already exists`)
-          }
-          return !result
-        })
-      },
-      () => false
-    )
+    .then(() => reportVisionNameConflict(name))
+    .then(conflict => conflict === undefined)
   }
 }
 
@@ -1380,22 +1398,11 @@ export function renameVisionImage (fileName, shouldUpdateCommand = true) {
           const timeout = delay(() => true, 100)
           if (finalBaseName === baseName) return timeout
 
-          try {
-            validateStandardName(finalBaseName, true)
-          } catch (e) {
-            message.error(e.message)
-            throw e
-          }
+          validateVisionBaseName(finalBaseName)
 
-          return getStorageManager()
-          .getVisionStorage()
-          .exists(addExtName(finalBaseName))
-          .then(result => {
-            if (result) {
-              const msg = `'${addExtName(finalBaseName)}' already exists`
-              message.error(msg)
-              throw new Error(msg)
-            }
+          return reportVisionNameConflict(addExtName(finalBaseName))
+          .then(conflict => {
+            if (conflict !== undefined) throw conflict
 
             return getStorageManager()
             .getVisionStorage()
