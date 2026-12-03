@@ -29,7 +29,7 @@ import { scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from
 import { desktopCaptureClickOrigin, desktopCaptureClickScale, desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from '../computer_use/model'
 import { VIRTUAL_FILE_AREA_LIST } from './macro_agent_file_areas'
-import { listVirtualFiles, readVirtualFile, writeVirtualFile, editVirtualFile, renameVirtualFile, virtualFileChange, VirtualFileChange } from './macro_agent_file_tools'
+import { listVirtualFiles, readVirtualFile, writeVirtualFile, editVirtualFile, renameVirtualFile, statVirtualFile, setVirtualFileMeta, virtualFileChange, VirtualFileChange } from './macro_agent_file_tools'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
 // to the provider-specific format (Anthropic tools / OpenAI function tools)
@@ -431,7 +431,7 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
   },
   {
     name: 'list_files',
-    description: `List the extension's virtual files. Without "path" it lists the areas (${VIRTUAL_FILE_AREA_LIST}) and what each holds; with an area or folder path it lists every folder and file below it, with sizes. These files live in the extension's own storage (browser or hard-drive mode, whichever the user selected). There is no shell: list_files, read_file, write_file, edit_file and rename_file are the whole file system.`,
+    description: `List the extension's virtual files. Without "path" it lists the areas (${VIRTUAL_FILE_AREA_LIST}) and what each holds; with an area or folder path it lists every folder and file below it, with sizes. These files live in the extension's own storage (browser or hard-drive mode, whichever the user selected). There is no shell: list_files, read_file, stat_file, write_file, edit_file, rename_file and set_file_meta are the whole file system.`,
     parameters: {
       type: 'object',
       properties: {
@@ -489,6 +489,29 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
         new_path: { type: 'string', description: 'The new file path, in the same area.' }
       },
       required: ['path', 'new_path']
+    }
+  },
+  {
+    name: 'stat_file',
+    description: `Show one virtual file's metadata in any area (${VIRTUAL_FILE_AREA_LIST}): its format, size in bytes and last modified time, and for a macro its last run result, its breakpoints, and the 0-based command indices its last run marked done, failed or warned. No virtual file stores a description of itself; a Ui.Vision JSON macro keeps a Description per command in its Commands array, which edit_file changes.`,
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'The file path, starting with its area.' }
+      },
+      required: ['path']
+    }
+  },
+  {
+    name: 'set_file_meta',
+    description: 'Change a virtual file\'s writable metadata: a macro\'s breakpoints, the 0-based indices into its Commands array where playback pauses. The list replaces the current breakpoints; [] clears them. The editor shows the change at once. Size, modified time and run results are read only; rename_file changes a name or folder.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'The macro path, starting with /macros.' },
+        breakpoints: { type: 'array', items: { type: 'number' }, description: 'The complete new breakpoint list, e.g. [0, 4].' }
+      },
+      required: ['path', 'breakpoints']
     }
   }
 ]
@@ -1780,6 +1803,10 @@ export class MacroAgentTools {
           return await this.followFileChange(args || {}, editVirtualFile)
         case 'rename_file':
           return await this.followFileChange(args || {}, renameVirtualFile)
+        case 'stat_file':
+          return await statVirtualFile(args || {})
+        case 'set_file_meta':
+          return await setVirtualFileMeta(args || {})
         default:
           return { text: `Unknown tool: ${name}`, isError: true }
       }

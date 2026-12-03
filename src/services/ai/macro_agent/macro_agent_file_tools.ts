@@ -2,7 +2,7 @@ import { getStorageManager, StorageTarget } from '@/services/storage'
 import { StandardStorage } from '@/services/storage/std/standard_storage'
 import { flatternTree } from '@/common/ts_utils'
 import type { MacroAgentToolResult } from './tools'
-import { VIRTUAL_FILE_AREAS, ROOT_PATH_PATTERN, VirtualFileArea, resolveVirtualPath, resolveVirtualFilePath, displayVirtualPath } from './macro_agent_file_areas'
+import { VIRTUAL_FILE_AREAS, ROOT_PATH_PATTERN, VirtualFileArea, VirtualFileExtra, resolveVirtualPath, resolveVirtualFilePath, displayVirtualPath, formatCommandIndices } from './macro_agent_file_areas'
 import type { VirtualTextCodec } from './macro_agent_file_codecs'
 
 // The JSON types a file tool argument takes, keyed by their typeof name
@@ -45,6 +45,17 @@ function requireArg<K extends keyof FileToolArgTypes> (args: Record<string, unkn
 }
 
 /**
+ * Reads a required tool call argument holding a list of 0-based indices.
+ */
+function requireIndexList (args: Record<string, unknown>, key: string): number[] {
+  const value = args[key]
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'number' || !Number.isInteger(item) || item < 0)) {
+    throw new Error(`argument ${key} is ${JSON.stringify(value)}: expected a list of whole numbers of 0 or more`)
+  }
+  return value as number[]
+}
+
+/**
  * Returns the area's text codec, refusing an image area.
  */
 function requireTextCodec (row: VirtualFileArea, shownPath: string): VirtualTextCodec {
@@ -52,6 +63,16 @@ function requireTextCodec (row: VirtualFileArea, shownPath: string): VirtualText
     throw new Error(`${shownPath} is an image: write_file and edit_file change text files only (save_element_image saves images)`)
   }
   return row.textCodec
+}
+
+/**
+ * Returns the area's per-file extra record, refusing an area keeping none.
+ */
+function requireFileExtra (row: VirtualFileArea, shownPath: string): VirtualFileExtra {
+  if (row.extra === undefined) {
+    throw new Error(`${shownPath} has no writable metadata: set_file_meta sets macro breakpoints, and rename_file changes a name or folder`)
+  }
+  return row.extra
 }
 
 /**
@@ -94,6 +115,14 @@ function numberTextLines (shownPath: string, text: string, offset: number | unde
 }
 
 /**
+ * Renders a storage modification time, which both storage strategies report
+ * as time 0 when the file system recorded none.
+ */
+function formatModifiedTime (lastModified: Date): string {
+  return lastModified.getTime() === 0 ? 'not recorded' : lastModified.toISOString()
+}
+
+/**
  * Takes the base64 body out of an image data URL.
  */
 function extractDataUrlBase64 (shownPath: string, dataUrl: unknown): string {
@@ -110,6 +139,15 @@ function extractDataUrlBase64 (shownPath: string, dataUrl: unknown): string {
 async function ensureParentFolder (storage: StandardStorage, relativePath: string): Promise<void> {
   const parentDir = storage.getPathLib().dirname(relativePath)
   await (parentDir === '/' ? Promise.resolve() : storage.ensureDirectory(parentDir))
+}
+
+/**
+ * Refuses a file path naming no stored file.
+ */
+async function requireExistingFile (storage: StandardStorage, relativePath: string, shownPath: string): Promise<void> {
+  if (!(await storage.fileExists(relativePath))) {
+    throw new Error(`${shownPath} does not exist: list_files shows the area's files`)
+  }
 }
 
 /**
@@ -232,9 +270,7 @@ export async function renameVirtualFile (args: Record<string, unknown>): Promise
   requireKeptFormat(source.row, source.relativePath, destination.relativePath, shownDestination)
 
   const storage = getStorageManager().getStorageForTarget(source.row.target)
-  if (!(await storage.fileExists(source.relativePath))) {
-    throw new Error(`${shownSource} does not exist: list_files shows the area's files`)
-  }
+  await requireExistingFile(storage, source.relativePath, shownSource)
   if (await storage.fileExists(destination.relativePath)) {
     throw new Error(`${shownDestination} already exists: pick a free new_path`)
   }
@@ -242,6 +278,44 @@ export async function renameVirtualFile (args: Record<string, unknown>): Promise
   await ensureParentFolder(storage, destination.relativePath)
   await storage.rename(source.relativePath, destination.relativePath)
   return { text: `Renamed ${shownSource} to ${shownDestination}` }
+}
+
+/**
+ * Shows a file's stored format, size, last modified time, and the extra
+ * record its area keeps beside it.
+ */
+export async function statVirtualFile (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
+  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const storage = getStorageManager().getStorageForTarget(row.target)
+  const shownPath = displayVirtualPath(row, relativePath)
+  await requireExistingFile(storage, relativePath, shownPath)
+
+  const entry = await storage.stat(relativePath)
+  const lines = [
+    shownPath,
+    // An area without a text codec holds png images
+    `format: ${row.textCodec === undefined ? 'png image' : row.textCodec.formatOf(relativePath)}`,
+    `size: ${entry.size} bytes`,
+    `modified: ${formatModifiedTime(entry.lastModified)}`,
+    ...(row.extra === undefined ? [] : row.extra.describe(storage.filePath(relativePath)))
+  ]
+  return { text: lines.join('\n') }
+}
+
+/**
+ * Replaces a macro's breakpoints, the 0-based command indices where playback
+ * pauses.
+ */
+export async function setVirtualFileMeta (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
+  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const shownPath = displayVirtualPath(row, relativePath)
+  const extra = requireFileExtra(row, shownPath)
+  const breakpoints = requireIndexList(args, 'breakpoints')
+  const storage = getStorageManager().getStorageForTarget(row.target)
+  await requireExistingFile(storage, relativePath, shownPath)
+
+  const stored = await extra.setBreakpoints(storage, relativePath, breakpoints)
+  return { text: `Set the breakpoints of ${shownPath}: ${formatCommandIndices(stored)}` }
 }
 
 /**

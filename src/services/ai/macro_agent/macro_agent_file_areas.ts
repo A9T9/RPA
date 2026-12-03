@@ -1,19 +1,73 @@
 import { StorageTarget } from '@/services/storage'
+import { StandardStorage } from '@/services/storage/std/standard_storage'
+import { MacroExtraData } from '@/services/kv_data/macro_extra_data'
 import { macroDisplayPath } from '@/common/macro_path'
+import { store } from '@/redux'
+import * as act from '@/actions'
 import { MACRO_TEXT_CODEC, PLAIN_TEXT_CODEC, VirtualTextCodec } from './macro_agent_file_codecs'
 
+// The record an area keeps beside each file's content, keyed by the file's
+// storage id, e.g. a macro's breakpoints and its last run's results
+export interface VirtualFileExtra {
+  // Lists the file's record as "name: value" lines
+  describe: (id: string) => string[]
+  // Replaces the 0-based command indices where playback pauses, refusing an
+  // index past the stored macro's commands, and returns the stored list
+  setBreakpoints: (storage: StandardStorage, relativePath: string, indices: number[]) => Promise<number[]>
+}
+
 // One top-level folder of the agent's virtual file tree. An area without a
-// text codec holds images, which the agent reads as pictures and never writes.
+// text codec holds images, which the agent reads as pictures and never writes;
+// an area without an extra record keeps nothing beside its files' storage stat.
 export interface VirtualFileArea {
   area: string
   target: StorageTarget
   description: string
   textCodec?: VirtualTextCodec
+  extra?: VirtualFileExtra
 }
 
 interface VirtualFilePath {
   row: VirtualFileArea
   relativePath: string
+}
+
+/**
+ * Renders command indices as a comma list, or "none" for an absent or empty list.
+ */
+export function formatCommandIndices (indices: number[] | undefined): string {
+  return indices === undefined || indices.length === 0 ? 'none' : indices.join(', ')
+}
+
+// A macro's record lives in the editor's macrosExtra state, which persists
+// itself on each update, so reading and writing it there shows a change in the
+// open editor at once. A play status the macro tree reset reads as null.
+const MACRO_FILE_EXTRA: VirtualFileExtra = {
+  describe: (id) => {
+    const record: Partial<MacroExtraData> | undefined = store.getState().editor.macrosExtra[id]
+    const extra: Partial<MacroExtraData> = record === undefined ? {} : record
+    return [
+      `last run: ${extra.status === undefined || extra.status === null ? 'none recorded' : extra.status}`,
+      `breakpoints: ${formatCommandIndices(extra.breakpointIndices)}`,
+      `done commands: ${formatCommandIndices(extra.doneCommandIndices)}`,
+      `failed commands: ${formatCommandIndices(extra.errorCommandIndices)}`,
+      `warned commands: ${formatCommandIndices(extra.warningCommandIndices)}`
+    ]
+  },
+  setBreakpoints: async (storage, relativePath, indices) => {
+    const macro = await storage.read(relativePath, 'Text') as unknown as { data: { commands: unknown[] } }
+    const commandCount = macro.data.commands.length
+    const outside = indices.filter(index => index >= commandCount)
+    if (outside.length > 0) {
+      throw new Error(`breakpoints ${outside.join(', ')} lie past the macro's ${commandCount} commands: use 0-based indices into its Commands array`)
+    }
+
+    // Store each index once in ascending order, so the stored list reads the
+    // same whatever order or repeats the agent sent
+    const stored = Array.from(new Set(indices)).sort((a, b) => a - b)
+    await store.dispatch(act.updateMacroBreakpoints(storage.filePath(relativePath), stored))
+    return stored
+  }
 }
 
 // The hard-drive folder names serve both storage strategies, so a path reads
@@ -23,7 +77,8 @@ export const VIRTUAL_FILE_AREAS: VirtualFileArea[] = [
     area: 'macros',
     target: StorageTarget.Macro,
     description: 'macros: a name ending in .js is a JS script macro (its program), any other a Ui.Vision JSON command table',
-    textCodec: MACRO_TEXT_CODEC
+    textCodec: MACRO_TEXT_CODEC,
+    extra: MACRO_FILE_EXTRA
   },
   {
     area: 'datasources',
