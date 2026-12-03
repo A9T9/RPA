@@ -18,6 +18,10 @@ declare const toJSONString: (macro: Macro, opts?: Record<string, boolean>) => st
 
 declare const fromJSONString: (str: string, fileName?: string, opts?: Record<string, boolean>) => MacroInState
 
+declare const fromJsFileText: (text: string, fileName: string) => MacroInState
+
+declare const toJsFileText: (macro: { name: string; script?: string }) => string
+
 declare const fromHtml: (html: string) => Macro
 
 declare const toHtml: (data: Macro) => string
