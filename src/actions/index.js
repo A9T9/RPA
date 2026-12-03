@@ -776,6 +776,7 @@ export function removeTestCase (macroId) {
     .getMacroStorage()
     .remove(macroId)
     .then(() => {
+      dispatch(dropMacroExtra(macroId))
       dispatch({
         type: T.REMOVE_TEST_CASE,
         data: {
@@ -1001,6 +1002,18 @@ export function updateMacroExtra (id, extra) {
 }
 
 /**
+ * Tells whether a macro extra record id names a macro storage entry or lies
+ * inside the folder that entry names.
+ * @param {string} pathSep separator the macro storage path library uses
+ * @param {string} rootId full path of the storage entry
+ * @param {string} id macro extra record id to test
+ * @returns {boolean} true when id equals rootId or starts with rootId and pathSep
+ */
+function isMacroExtraIdAtOrUnder (pathSep, rootId, id) {
+  return id === rootId || id.indexOf(rootId + pathSep) === 0
+}
+
+/**
  * Moves the extra record kept at a macro storage entry's old id, and every
  * record under it when the entry is a folder, to the entry's new id, then
  * persists the whole record map. Moved records replace any record already
@@ -1010,15 +1023,13 @@ export function updateMacroExtra (id, extra) {
  */
 export function moveMacroExtra (oldId, newId) {
   return (dispatch, getState) => {
-    const oldIdPrefix      = oldId + getStorageManager().getMacroStorage().getPathLib().sep
+    const pathSep          = getStorageManager().getMacroStorage().getPathLib().sep
     const macrosExtra      = getMacrosExtra(getState())
     const keptMacrosExtra  = {}
     const movedMacrosExtra = {}
 
     Object.keys(macrosExtra).forEach((id) => {
-      if (id === oldId) {
-        movedMacrosExtra[newId] = macrosExtra[id]
-      } else if (id.indexOf(oldIdPrefix) === 0) {
+      if (isMacroExtraIdAtOrUnder(pathSep, oldId, id)) {
         movedMacrosExtra[newId + id.slice(oldId.length)] = macrosExtra[id]
       } else {
         keptMacrosExtra[id] = macrosExtra[id]
@@ -1026,6 +1037,28 @@ export function moveMacroExtra (oldId, newId) {
     })
 
     dispatch(setMacrosExtra({ ...keptMacrosExtra, ...movedMacrosExtra }, { shouldPersist: true }))
+  }
+}
+
+/**
+ * Drops the extra record kept at a removed macro storage entry's id, and every
+ * record under it when the entry was a folder, then persists the whole record
+ * map, so a file later written at that id starts without the old record.
+ * @param {string} removedId full path the entry had before its storage removal
+ */
+export function dropMacroExtra (removedId) {
+  return (dispatch, getState) => {
+    const pathSep         = getStorageManager().getMacroStorage().getPathLib().sep
+    const macrosExtra     = getMacrosExtra(getState())
+    const keptMacrosExtra = {}
+
+    Object.keys(macrosExtra)
+    .filter((id) => !isMacroExtraIdAtOrUnder(pathSep, removedId, id))
+    .forEach((id) => {
+      keptMacrosExtra[id] = macrosExtra[id]
+    })
+
+    dispatch(setMacrosExtra(keptMacrosExtra, { shouldPersist: true }))
   }
 }
 
@@ -1810,8 +1843,11 @@ export function restoreDemoMacros (kind /* 'js' | 'classic' */) {
         config.preinstall.macroFolder,
         kind === 'classic' ? PREINSTALL_CLASSIC_ROOT_FOLDER : PREINSTALL_ROOT_FOLDER
       )
-      // an absent folder (fresh install) is not an error — nothing to delete
+      // an absent folder (fresh install) is not an error — nothing to delete;
+      // the demo records drop either way, so the rewritten demo macros start
+      // without breakpoints, status, or fold state from earlier copies
       return macroStorage.removeDirectory(root).catch(() => undefined)
+      .then(() => dispatch(dropMacroExtra(macroStorage.dirPath(root))))
     }
 
     return removeDemoFolder().then(() => Promise.all([
