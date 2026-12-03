@@ -18,7 +18,6 @@ import { renderLogType } from '@/common/macro_log'
 import * as actions from '@/actions'
 import EditInPlace from '@/components/edit_in_place'
 // import SearchBox from '@/components/search_box'
-import { editorSelectedCommand } from '@/recomputed'
 import { CsvList } from './csv_list'
 import { VisionList } from './vision_list'
 import { ScreenshotList } from './screenshot_list'
@@ -26,7 +25,6 @@ import { isPlaying, getShouldLoadResources } from '../../../recomputed'
 import M from '@/common/messages'
 import config from '../../../config'
 import { ResourceNotLoaded } from '../../common/resource_not_loaded'
-import { isCVTypeForDesktop } from '../../../common/cv_utils'
 import { RunBy } from '../../../reducers/state'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import { openSettings } from '../../../ext/common/tab'
@@ -187,31 +185,6 @@ class DashboardBottom extends React.Component {
     })
   }
 
-  duplicateVision = (name) => {
-    this.props.duplicateVisionImage(name)
-  }
-
-  addVisionNameToTargetBox = (filePath) => {
-    const { config, selectedCommand: selectedCmd } = this.props
-    const selectedCmdIsVisualSearch = (() => {
-      if (!selectedCmd) return false
-      if (isCVTypeForDesktop(config.cvScope) && selectedCmd.cmd === 'visionLimitSearchArea')  return true
-
-      return [
-        'visionFind', 'visualSearch',
-        'visualAssert', 'visualVerify',
-        'XClick', 'XClickText', 'XClickTextRelative', 'XClickRelative', 'XMove', 'XMoveText', 'XMoveTextRelative', 'XMoveRelative',
-        'OCRExtract', 'OCRExtractRelative', 'OCRExtractbyTextRelative', 'visionLimitSearchAreaRelative', 'visionLimitSearchAreabyTextRelative'
-      ].indexOf(selectedCmd.cmd) !== -1
-    })()
-
-    if (!selectedCmdIsVisualSearch) {
-      return message.error(`Image names can only be added to the target box if a vision related command is selected`)
-    }
-
-    this.props.updateSelectedCommand({ target: filePath })
-  }
-
   exportAllVisions = () => {
     const zip = new JSZip()
     const visionStorage = getStorageManager().getVisionStorage()
@@ -236,13 +209,6 @@ class DashboardBottom extends React.Component {
           FileSaver.saveAs(blob, 'vision-images-export.zip');
         })
       })
-    })
-  }
-
-  downloadScreenshot = (name, fullPath) => {
-    return getStorageManager().getScreenshotStorage().read(fullPath, 'ArrayBuffer')
-    .then(buffer => {
-      FileSaver.saveAs(new Blob([new Uint8Array(buffer)]), name)
     })
   }
 
@@ -489,9 +455,9 @@ class DashboardBottom extends React.Component {
         isNameValid={this.props.isVisionNameValid}
         renameVision={this.props.renameVision}
         viewVision={this.props.viewVision}
-        duplicateVision={this.duplicateVision}
+        duplicateVision={this.props.duplicateVisionImage}
         deleteVision={this.props.deleteVision}
-        copyNameToTarget={this.addVisionNameToTargetBox}
+        copyNameToTarget={this.props.addVisionNameToTargetBox}
       />
     )
   }
@@ -509,7 +475,7 @@ class DashboardBottom extends React.Component {
       <ScreenshotList
         screenshots={this.props.screenshots}
         intersectRoot={this.$dom}
-        downloadScreenshot={this.downloadScreenshot}
+        downloadScreenshot={this.props.downloadScreenshot}
       />
     )
   }
@@ -877,7 +843,6 @@ class DashboardBottom extends React.Component {
 export default connect(
   state => ({
     hasSelectedCommand: state.editor.editing && state.editor.editing.meta && state.editor.editing.meta.selectedIndex !== -1,
-    selectedCommand: editorSelectedCommand(state),
     shouldLoadResources: getShouldLoadResources(state),
     isPlaying: isPlaying(state),
     status: state.status,

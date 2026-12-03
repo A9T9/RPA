@@ -1,5 +1,5 @@
 import {
-    Input, Tabs, message
+    Input, Tabs
 } from 'antd'
 import React from 'react'
 import { connect } from 'react-redux'
@@ -8,11 +8,9 @@ import { bindActionCreators } from 'redux'
 import './logs.scss'
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
-import FileSaver from '@/common/lib/file_saver'
 import M from '@/common/messages'
-import { editorSelectedCommand, getShouldLoadResources, isPlaying } from '@/recomputed'
+import { getShouldLoadResources, isPlaying } from '@/recomputed'
 import { StorageManagerEvent, StorageTarget, getStorageManager } from '@/services/storage'
-import { isCVTypeForDesktop } from '@/common/cv_utils'
 import config from '@/config'
 import { ResourceNotLoaded } from '@/containers/common/resource_not_loaded'
 import { RunBy } from '@/reducers/state'
@@ -58,38 +56,6 @@ class DataTab extends React.Component {
     if (target === undefined) return
 
     return this.props.listStorageTargetFiles(target)
-  }
-
-  duplicateVision = (name) => {
-    this.props.duplicateVisionImage(name)
-  }
-
-  addVisionNameToTargetBox = (filePath) => {
-    const { config, selectedCommand: selectedCmd } = this.props
-    const selectedCmdIsVisualSearch = (() => {
-      if (!selectedCmd) return false
-      if (isCVTypeForDesktop(config.cvScope) && selectedCmd.cmd === 'visionLimitSearchArea')  return true
-
-      return [
-        'visionFind', 'visualSearch',
-        'visualAssert', 'visualVerify',
-        'XClick', 'XClickText', 'XClickTextRelative', 'XClickRelative', 'XMove', 'XMoveText', 'XMoveTextRelative', 'XMoveRelative',
-        'OCRExtract', 'OCRExtractRelative', 'OCRExtractbyTextRelative', 'visionLimitSearchAreaRelative', 'visionLimitSearchAreabyTextRelative'
-      ].indexOf(selectedCmd.cmd) !== -1
-    })()
-
-    if (!selectedCmdIsVisualSearch) {
-      return message.error(`Image names can only be added to the target box if a vision related command is selected`)
-    }
-
-    this.props.updateSelectedCommand({ target: filePath })
-  }
-
-  downloadScreenshot = (name, fullPath) => {
-    return getStorageManager().getScreenshotStorage().read(fullPath, 'ArrayBuffer')
-    .then(buffer => {
-      FileSaver.saveAs(new Blob([new Uint8Array(buffer)]), name)
-    })
   }
 
   componentDidMount () {
@@ -141,7 +107,7 @@ class DataTab extends React.Component {
       <ScreenshotList
         screenshots={this.props.screenshots}
         intersectRoot={this.state.intersectRoot}
-        downloadScreenshot={this.downloadScreenshot}
+        downloadScreenshot={this.props.downloadScreenshot}
       />
     )
   }
@@ -213,9 +179,9 @@ class DataTab extends React.Component {
           isNameValid={this.props.isVisionNameValid}
           renameVision={this.props.renameVision}
           viewVision={this.props.viewVision}
-          duplicateVision={this.duplicateVision}
+          duplicateVision={this.props.duplicateVisionImage}
           deleteVision={this.props.deleteVision}
-          copyNameToTarget={this.addVisionNameToTargetBox}
+          copyNameToTarget={this.props.addVisionNameToTargetBox}
         />
       </div>
     )
@@ -260,7 +226,6 @@ class DataTab extends React.Component {
 
 export default connect(
   state => ({
-    selectedCommand: editorSelectedCommand(state),
     shouldLoadResources: getShouldLoadResources(state),
     isPlaying: isPlaying(state),
     status: state.status,
@@ -269,8 +234,7 @@ export default connect(
     screenshots: state.screenshots,
     csvs: state.csvs,
     visions: state.visions,
-    ui: state.ui,
-    config: state.config
+    ui: state.ui
   }),
   dispatch => bindActionCreators({...actions, ...simpleActions}, dispatch)
 )(DataTab)
