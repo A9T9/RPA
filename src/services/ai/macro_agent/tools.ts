@@ -28,6 +28,7 @@ import { Point } from '@/common/types'
 import { scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 import { desktopCaptureClickOrigin, desktopCaptureClickScale, desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from '../computer_use/model'
+import { VIRTUAL_FILE_AREA_LIST, listVirtualFiles, readVirtualFile, writeVirtualFile, editVirtualFile, virtualMacroId } from './macro_agent_file_tools'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
 // to the provider-specific format (Anthropic tools / OpenAI function tools)
@@ -395,6 +396,56 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
         name: { type: 'string', description: 'Base name for the image file, e.g. "login_button" (letters, digits, underscore)' }
       },
       required: ['x', 'y', 'width', 'height', 'name']
+    }
+  },
+  {
+    name: 'list_files',
+    description: `List the extension's virtual files. Without "path" it lists the areas (${VIRTUAL_FILE_AREA_LIST}) and what each holds; with an area or folder path it lists every folder and file below it, with sizes. These files live in the extension's own storage (browser or hard-drive mode, whichever the user selected). There is no shell: list_files, read_file, write_file and edit_file are the whole file system.`,
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Optional. An area or a folder inside it, e.g. "/macros/AI Generated".' }
+      },
+      required: []
+    }
+  },
+  {
+    name: 'read_file',
+    description: 'Read one virtual file, e.g. "/macros/AI Generated/login.js" or "/datasources/users.csv", whether or not the editor holds it. Text comes back with a line number and a tab before each line; those numbers are not part of the file. A JS script macro reads as its program, any other macro as Ui.Vision JSON. A .png in /images or /screenshots comes back as the picture. Use offset and limit to read part of a long file.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'The file path, starting with its area.' },
+        offset: { type: 'number', description: 'Optional. First line to return, counting from 1.' },
+        limit: { type: 'number', description: 'Optional. Number of lines to return.' }
+      },
+      required: ['path']
+    }
+  },
+  {
+    name: 'write_file',
+    description: 'Create a text file or replace its whole content: a macro in /macros (a name ending in .js is a JS script macro, so write its program; any other name takes Ui.Vision JSON) or a .csv or .txt file in /datasources. Missing folders are created. This changes the named file in place, with no AI Generated copy as set_macro makes, so read_file an existing file first. When the editor holds that macro it reloads with the new content. Images are not written here (save_element_image saves them).',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'The file path, starting with its area.' },
+        content: { type: 'string', description: 'The complete new file content, with real newlines and quotes, no JSON escaping.' }
+      },
+      required: ['path', 'content']
+    }
+  },
+  {
+    name: 'edit_file',
+    description: 'Replace an exact span of text in a text file in place. old_string must occur exactly once, so quote enough surrounding text to make it unique, unless replace_all is true. Copy old_string from read_file output without the line-number prefix. Works on the same files as write_file; when the editor holds the edited macro it reloads.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'The file path, starting with its area.' },
+        old_string: { type: 'string', description: 'The exact text to replace.' },
+        new_string: { type: 'string', description: 'The text to put in its place.' },
+        replace_all: { type: 'boolean', description: 'Optional. True replaces every occurrence of old_string.' }
+      },
+      required: ['path', 'old_string', 'new_string']
     }
   }
 ]
@@ -1676,6 +1727,14 @@ export class MacroAgentTools {
           return await this.saveElementImage(args)
         case 'save_relative_image':
           return await this.saveRelativeImage(args)
+        case 'list_files':
+          return await listVirtualFiles(args || {})
+        case 'read_file':
+          return await readVirtualFile(args || {})
+        case 'write_file':
+          return await this.reloadEditorAfter(args || {}, writeVirtualFile)
+        case 'edit_file':
+          return await this.reloadEditorAfter(args || {}, editVirtualFile)
         default:
           return { text: `Unknown tool: ${name}`, isError: true }
       }
@@ -1690,6 +1749,23 @@ export class MacroAgentTools {
 
   private getEditing() {
     return store.getState().editor.editing
+  }
+
+  // A write or edit of the macro file the editor holds reloads the editor
+  // from storage, so the editor, get_macro and run_macro read the new text.
+  // Ids compare case-insensitively, as the editor's own stale-macro check does.
+  private reloadEditorAfter = async (
+    args: Record<string, unknown>,
+    fileTool: (args: Record<string, unknown>) => Promise<MacroAgentToolResult>
+  ): Promise<MacroAgentToolResult> => {
+    const result = await fileTool(args)
+    const fileId = virtualMacroId(args)
+    const src = this.getEditing().meta && this.getEditing().meta.src
+    const editorId = src && typeof src.id === 'string' ? src.id.toLowerCase() : undefined
+    await (fileId !== undefined && editorId === fileId.toLowerCase()
+      ? store.dispatch(act.editTestCase(fileId))
+      : Promise.resolve())
+    return result
   }
 
   // The logs store keeps only the last 500 entries (ADD_LOGS slices), so
