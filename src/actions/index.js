@@ -17,7 +17,7 @@ import { CLASSIC_PREINSTALL, JS_PREINSTALL, PREINSTALL_CLASSIC_ROOT_FOLDER, PREI
 import { WELCOME_SCRIPT, STAR_SCRIPT, CAT_SCRIPT } from '../config/preinstall_js_scripts'
 import Ext from '../common/web_extension'
 import { getMacroExtraKeyValueData } from '../services/kv_data/macro_extra_data'
-import { getBreakpoints, getBreakpointsByMacroId, getCurrentMacroId, getErrorCommandIndices, getWarningCommandIndices, getMacrosExtra, getMacroExtraByMacroId, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
+import { getBreakpoints, getCommandIndicesByMacroId, getCurrentMacroId, getErrorCommandIndices, getWarningCommandIndices, getMacrosExtra, getMacroExtraByMacroId, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
 import { prompt } from '../components/prompt'
 import { isValidCmd } from '../common/command'
 import { getMacroCallStack } from '../services/player/call_stack/call_stack'
@@ -1062,7 +1062,7 @@ export function commonPlayerState (state, options, macroId, macroName) {
     ...(options.overrideScope || {})
   }
 
-  const breakpoints = macroId ? getBreakpointsByMacroId(state, macroId) : getBreakpoints(state)
+  const breakpoints = macroId ? getCommandIndicesByMacroId(state.editor.macrosExtra, macroId, 'breakpointIndices') : getBreakpoints(state)
 
   const opts = compose(
     on('resources'),
