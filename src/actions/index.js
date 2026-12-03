@@ -17,7 +17,7 @@ import { CLASSIC_PREINSTALL, JS_PREINSTALL, PREINSTALL_CLASSIC_ROOT_FOLDER, PREI
 import { WELCOME_SCRIPT, STAR_SCRIPT, CAT_SCRIPT } from '../config/preinstall_js_scripts'
 import Ext from '../common/web_extension'
 import { getMacroExtraKeyValueData } from '../services/kv_data/macro_extra_data'
-import { editorSelectedCommand, getBreakpoints, getCommandIndicesByMacroId, getCurrentMacroId, getErrorCommandIndices, getWarningCommandIndices, getMacrosExtra, getMacroExtraByMacroId, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
+import { editorSelectedCommand, getBreakpoints, getCommandIndicesByMacroId, getCurrentMacroId, getMacrosExtra, getMacroExtraByMacroId, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
 import { prompt } from '../components/prompt'
 import { isValidCmd } from '../common/command'
 import { isCVTypeForDesktop } from '../common/cv_utils'
@@ -810,30 +810,22 @@ export function setTimeoutStatus (args) {
   }
 }
 
-export function addPlayerWarningCommandIndex (index) {
+/**
+ * Adds a command index to one command-index list of the macro open in the editor,
+ * keeping the stored list when it already holds the index.
+ *
+ * @param {import('../recomputed').CommandIndexField} field  per-macro extra field holding the list
+ * @param {number} index  command index to add
+ */
+export function addPlayerCommandIndex (field, index) {
   return (dispatch, getState) => {
-    const state               = getState()
-    const macroId             = getCurrentMacroId(state)
-    const indices             = getWarningCommandIndices(state)
-    const warningCommandIndices = indices.indexOf(index) === -1
-                                  ? [...indices, index]
-                                  :  indices
+    const state   = getState()
+    const macroId = getCurrentMacroId(state)
+    const indices = getCommandIndicesByMacroId(getMacrosExtra(state), macroId, field)
     dispatch(
-      updateMacroExtra(macroId, { warningCommandIndices })
-    )
-  }
-}
-
-export function addPlayerErrorCommandIndex (index) {
-  return (dispatch, getState) => {
-    const state               = getState()
-    const macroId             = getCurrentMacroId(state)
-    const indices             = getErrorCommandIndices(state)
-    const errorCommandIndices = indices.indexOf(index) === -1
-                                  ? [...indices, index]
-                                  :  indices
-    dispatch(
-      updateMacroExtra(macroId, { errorCommandIndices })
+      updateMacroExtra(macroId, {
+        [field]: indices.indexOf(index) === -1 ? [...indices, index] : indices
+      })
     )
   }
 }
@@ -996,24 +988,6 @@ export function updateMacroPlayStatus (id, status) {
 export function updateMacroBreakpoints (id, breakpointIndices) {
   return (dispatch, getState) => {
     dispatch(updateMacroExtra(id, { breakpointIndices }))
-  }
-}
-
-export function updateMacroDoneCommandsIndices (id, doneCommandIndices) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { doneCommandIndices }))
-  }
-}
-
-export function updateMacroErrorCommandsIndices (id, errorCommandIndices) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { errorCommandIndices }))
-  }
-}
-
-export function updateMacroWarningCommandsIndices (id, warningCommandIndices) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { warningCommandIndices }))
   }
 }
 
