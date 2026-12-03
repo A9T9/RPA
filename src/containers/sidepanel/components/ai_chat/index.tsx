@@ -424,8 +424,10 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     } else if (type === 'user') {
       if (isActionOrResult === 'result') {
         this.addConversation('Action', message, false, image)
-      } else if (isActionOrResult !== 'action') {
-        this.addConversation('You', message)
+      } else {
+        // the agent sends user messages only as tool results; startTurn adds
+        // every You entry, each with the promptId its edit pencil needs
+        throw new Error(`appendMessage: agent message of type 'user' has isActionOrResult=${String(isActionOrResult)}; expected 'result', because only startTurn adds You entries`)
       }
     } else if (type === 'status') {
       this.props.renderStatus(message)
