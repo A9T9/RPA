@@ -6,6 +6,7 @@ import { commandText } from '@/common/command';
 import { MacroCommand } from '@/common/convert_utils';
 import { compose, repeatStr } from '@/common/ts_utils';
 import { cn } from '@/common/utils';
+import { State } from '@/reducers/state';
 import { DragSource, DragSourceConnector, DragSourceMonitor, DropTarget, DropTargetConnector, DropTargetMonitor } from 'react-dnd';
 
 enum ItemTypes {
@@ -14,6 +15,57 @@ enum ItemTypes {
 
 type Command = MacroCommand & {
   realIndex: number;
+}
+
+type CommandRowStatusProps = {
+  editing:                 State['editor']['editing'];
+  player:                  State['player'];
+  breakpointIndices:       number[];
+  doneCommandIndices:      number[];
+  errorCommandIndices:     number[];
+  warningCommandIndices:   number[];
+  canUseKeyboardShortcuts: boolean;
+}
+
+/**
+ * Pick the status classes of one command row in a macro command table.
+ * @param tableProps the table's editing state, player state, per-macro command index lists, and keyboard focus
+ * @param record     the row's command
+ * @param index      the row's command index within the macro
+ * @returns the row's class names, space-separated
+ */
+export function commandRowClassName (tableProps: CommandRowStatusProps, record: MacroCommand, index: number): string {
+  const { editing, player, breakpointIndices, doneCommandIndices, errorCommandIndices, warningCommandIndices } = tableProps
+  const { nextCommandIndex } = player
+  const classNames: string[] = []
+
+  if (breakpointIndices.indexOf(index) !== -1) {
+    classNames.push('breakpoint-command')
+  }
+
+  if (record.cmd === 'comment' || record.cmd === '') {
+    classNames.push('comment-command')
+  }
+
+  if (!tableProps.canUseKeyboardShortcuts) {
+    classNames.push('blur')
+  }
+
+  if (index === nextCommandIndex) {
+    classNames.push('running-command')
+  } else if (warningCommandIndices.indexOf(index) !== -1) {
+    classNames.push('warning-command')
+  } else if (errorCommandIndices.indexOf(index) !== -1) {
+    classNames.push('error-command')
+  } else if (doneCommandIndices.indexOf(index) !== -1) {
+    classNames.push('done-command')
+  }
+
+  if (index === editing.meta.selectedIndex) {
+    classNames.push('selected-command')
+  }
+
+  return classNames.join(' ')
 }
 
 type CommandItemProps = {
