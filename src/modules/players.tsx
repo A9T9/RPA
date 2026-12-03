@@ -730,7 +730,7 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
 
     switch (obj.reason) {
       case player.C.END_REASON.COMPLETE:
-      if (tcId) store.dispatch(act.updateMacroPlayStatus(tcId, MacroResultStatus.Success))
+      if (tcId) store.dispatch(act.updateMacroExtra(tcId, { status: MacroResultStatus.Success }))
         if (!scriptSilent) message.success('Macro completed running', 1.5)
       break
 
@@ -740,7 +740,7 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
 
       stacks.forEach((item, i) => {
         const status = i === len - 1 ? MacroResultStatus.Error : MacroResultStatus.ErrorInSub
-        store.dispatch(act.updateMacroPlayStatus(item.resource.id, status))
+        store.dispatch(act.updateMacroExtra(item.resource.id, { status }))
       });
 
       if (!scriptSilent) message.error('Macro encountered some error', 1.5)

@@ -8658,7 +8658,7 @@ export async function runScript (code, opts = {}) {
     const src = editing.meta && editing.meta.src
     const macroId = opts.macroId || (src && src.id)
     if (macroId && (opts.macroId || typeof editing.script === 'string') && error !== 'Script stopped') {
-      store.dispatch(act.updateMacroPlayStatus(macroId, ok ? MacroResultStatus.Success : MacroResultStatus.Error))
+      store.dispatch(act.updateMacroExtra(macroId, { status: ok ? MacroResultStatus.Success : MacroResultStatus.Error }))
     }
   } catch (e) { /* badge is best-effort */ }
 

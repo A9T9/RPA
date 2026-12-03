@@ -64,7 +64,7 @@ const MACRO_FILE_EXTRA: VirtualFileExtra = {
     // Store each index once in ascending order, so the stored list reads the
     // same whatever order or repeats the agent sent
     const stored = Array.from(new Set(indices)).sort((a, b) => a - b)
-    await store.dispatch(act.updateMacroBreakpoints(storage.filePath(relativePath), stored))
+    await store.dispatch(act.updateMacroExtra(storage.filePath(relativePath), { breakpointIndices: stored }))
     return stored
   }
 }
