@@ -17,9 +17,10 @@ import { CLASSIC_PREINSTALL, JS_PREINSTALL, PREINSTALL_CLASSIC_ROOT_FOLDER, PREI
 import { WELCOME_SCRIPT, STAR_SCRIPT, CAT_SCRIPT } from '../config/preinstall_js_scripts'
 import Ext from '../common/web_extension'
 import { getMacroExtraKeyValueData } from '../services/kv_data/macro_extra_data'
-import { getBreakpoints, getCommandIndicesByMacroId, getCurrentMacroId, getErrorCommandIndices, getWarningCommandIndices, getMacrosExtra, getMacroExtraByMacroId, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
+import { editorSelectedCommand, getBreakpoints, getCommandIndicesByMacroId, getCurrentMacroId, getErrorCommandIndices, getWarningCommandIndices, getMacrosExtra, getMacroExtraByMacroId, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
 import { prompt } from '../components/prompt'
 import { isValidCmd } from '../common/command'
+import { isCVTypeForDesktop } from '../common/cv_utils'
 import { getMacroCallStack } from '../services/player/call_stack/call_stack'
 import { MacroStatus } from '../services/player/macro'
 import getSaveTestCase from '../components/save_test_case'
@@ -1231,6 +1232,21 @@ export function downloadCSV (csv) {
   }
 }
 
+/**
+ * Save a stored screenshot to the user's downloads under its name.
+ * @param {string} name - download file name
+ * @param {string} fullPath - stored screenshot path
+ * @returns {Function} thunk returning the read-and-save promise; it dispatches nothing
+ */
+export function downloadScreenshot (name, fullPath) {
+  return () => {
+    return getStorageManager().getScreenshotStorage().read(fullPath, 'ArrayBuffer')
+    .then(buffer => {
+      FileSaver.saveAs(new Blob([new Uint8Array(buffer)]), name)
+    })
+  }
+}
+
 export function listCSV () {
   return (dispatch, getState) => {
     const csvStorage = getStorageManager().getCSVStorage()
@@ -1410,6 +1426,35 @@ export function isVisionNameValid (name) {
 export function viewVision (filePath) {
   return () => {
     window.open(`./vision_editor.html?vision=${filePath}`, '', 'width=600,height=500,scrollbars=true')
+  }
+}
+
+/**
+ * Write a Visual tab image name into the selected command's target when that command takes an image target.
+ * @param {string} filePath - stored image file name
+ * @returns {Function} thunk returning the error notice when the selected command takes no image target
+ */
+export function addVisionNameToTargetBox (filePath) {
+  return (dispatch, getState) => {
+    const state = getState()
+    const selectedCmd = editorSelectedCommand(state)
+    const selectedCmdIsVisualSearch = (() => {
+      if (!selectedCmd) return false
+      if (isCVTypeForDesktop(state.config.cvScope) && selectedCmd.cmd === 'visionLimitSearchArea')  return true
+
+      return [
+        'visionFind', 'visualSearch',
+        'visualAssert', 'visualVerify',
+        'XClick', 'XClickText', 'XClickTextRelative', 'XClickRelative', 'XMove', 'XMoveText', 'XMoveTextRelative', 'XMoveRelative',
+        'OCRExtract', 'OCRExtractRelative', 'OCRExtractbyTextRelative', 'visionLimitSearchAreaRelative', 'visionLimitSearchAreabyTextRelative'
+      ].indexOf(selectedCmd.cmd) !== -1
+    })()
+
+    if (!selectedCmdIsVisualSearch) {
+      return message.error(`Image names can only be added to the target box if a vision related command is selected`)
+    }
+
+    dispatch(updateSelectedCommand({ target: filePath }))
   }
 }
 
