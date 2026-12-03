@@ -278,7 +278,20 @@ export async function renameVirtualFile (args: Record<string, unknown>): Promise
 
   await ensureParentFolder(storage, destination.relativePath)
   await storage.rename(source.relativePath, destination.relativePath)
+  moveFileExtra(source.row, storage, source.relativePath, destination.relativePath)
   return { text: `Renamed ${shownSource} to ${shownDestination}` }
+}
+
+/**
+ * Moves a renamed file's extra record to the file's new path, in an area
+ * keeping one.
+ */
+function moveFileExtra (row: VirtualFileArea, storage: StandardStorage, relativePath: string, newRelativePath: string): void {
+  // An area keeping no record beside its files has nothing to move
+  if (row.extra === undefined) {
+    return
+  }
+  row.extra.move(storage, relativePath, newRelativePath)
 }
 
 /**
