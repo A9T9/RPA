@@ -1,5 +1,5 @@
 import { Macro } from "@/services/player/macro";
-import { MacroResultStatus } from "@/services/kv_data/macro_extra_data"
+import { MacroExtraData } from "@/services/kv_data/macro_extra_data"
 import { EntryNode } from "@/services/storage/std/standard_storage"
 import { StorageStrategyType, StorageTarget } from "@/services/storage";
 import { MacroInState } from "@/reducers/state";
@@ -11,8 +11,7 @@ declare const setMacrosExtra: (macrosExtra: any, opts?: { shouldPersist?: boolea
 declare const findSameNameMacro: (name: string, macros: Macro[]) => Macro | undefined
 declare const findSamePathMacro: (path: string, macros: EntryNode[]) => EntryNode | undefined
 declare const findMacrosInFolder: (folderPath: string, macros: Macro[]) => Macro[]
-declare const updateMacroPlayStatus: (macroId: string, status: MacroResultStatus | null) => any
-declare const updateMacroBreakpoints: (macroId: string, breakpointIndices: number[]) => any
+declare const updateMacroExtra: (macroId: string, extra: Partial<MacroExtraData>) => any
 declare const moveMacroExtra: (oldId: string, newId: string) => any
 declare const dropMacroExtra: (removedId: string) => any
 declare const updateUI: (data: any) => any
@@ -34,8 +33,7 @@ export {
   saveEditingAsExisted,
   editTestCase,
   editNewTestCase,
-  updateMacroPlayStatus,
-  updateMacroBreakpoints,
+  updateMacroExtra,
   moveMacroExtra,
   dropMacroExtra,
   setMacrosExtra,

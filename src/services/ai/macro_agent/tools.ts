@@ -71,7 +71,7 @@ async function followMacroChange (change: VirtualFileChange): Promise<void> {
   const src = editing.meta && editing.meta.src
   const editorId = src && typeof src.id === 'string' ? src.id.toLowerCase() : undefined
   await (change.fromId !== change.toId && getStorageManager().isXFileMode()
-    ? store.dispatch(act.updateMacroPlayStatus(change.fromId, null))
+    ? store.dispatch(act.updateMacroExtra(change.fromId, { status: null }))
     : Promise.resolve())
   await (editorId === change.fromId.toLowerCase()
     ? store.dispatch(act.editTestCase(change.toId))

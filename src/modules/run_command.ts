@@ -2042,7 +2042,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
             })
           )
           .then(() => {
-            store.dispatch(act.updateMacroPlayStatus(macro.id, MacroResultStatus.Success))
+            store.dispatch(act.updateMacroExtra(macro.id, { status: MacroResultStatus.Success }))
 
             return {
               byPass: true

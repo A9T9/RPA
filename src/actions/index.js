@@ -474,7 +474,7 @@ export function saveEditingAsExisted () {
     if (hasUnsavedMacro(state)) {
       // Reset test case status
       dispatch(
-        updateMacroPlayStatus(macroId, null)
+        updateMacroExtra(macroId, { status: null })
       )
     }
 
@@ -761,7 +761,7 @@ export function removeTestCase (macroId) {
 
     // Reset test case status
     dispatch(
-      updateMacroPlayStatus(macroId, null)
+      updateMacroExtra(macroId, { status: null })
     )
 
     return getStorageManager()
@@ -977,18 +977,6 @@ export function updateMacroExtra (id, extra) {
     type: T.UPDATE_ONE_MACRO_EXTRA,
     data: { id, extra },
     post: saveMacroExtra(id)
-  }
-}
-
-export function updateMacroPlayStatus (id, status) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { status }))
-  }
-}
-
-export function updateMacroBreakpoints (id, breakpointIndices) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { breakpointIndices }))
   }
 }
 
@@ -1612,7 +1600,7 @@ export function addBreakpoint (macroId, commandIndex) {
     const newIndices = indices.indexOf(commandIndex) === -1 ? [...indices, commandIndex] : indices
 
     dispatch(
-      updateMacroBreakpoints(macroId, newIndices)
+      updateMacroExtra(macroId, { breakpointIndices: newIndices })
     )
   }
 }
@@ -1625,7 +1613,7 @@ export function removeBreakpoint (macroId, commandIndex) {
     const newIndices = indices.filter(index => index !== commandIndex)
 
     dispatch(
-      updateMacroBreakpoints(macroId, newIndices)
+      updateMacroExtra(macroId, { breakpointIndices: newIndices })
     )
   }
 }
