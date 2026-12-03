@@ -1,6 +1,6 @@
 /* global PREINSTALL_CSV_LIST PREINSTALL_VISION_LIST */
 
-import { message } from 'antd'
+import { Modal, message } from 'antd'
 import { type3, types as T } from './action_types'
 import { pick, until, on, map, compose, uid, delay, loadCsv, loadImage, withFileExtension, validateStandardName, ensureExtName } from '../common/utils'
 import csIpc from '../common/ipc/ipc_cs'
@@ -10,6 +10,7 @@ import { normalizeCommand, normalizeTestCase } from '../models/test_case_model'
 import { getPlayer } from '../common/player'
 import { backup } from '../services/backup/backup'
 import log from '../common/log'
+import FileSaver from '../common/lib/file_saver'
 import { fromJSONString } from '../common/convert_utils'
 import config from '../config'
 import { CLASSIC_PREINSTALL, JS_PREINSTALL, PREINSTALL_CLASSIC_ROOT_FOLDER, PREINSTALL_ROOT_FOLDER } from '../config/preinstall_macros'
@@ -1178,6 +1179,50 @@ export function playerPlay (options) {
   }
 }
 
+/**
+ * Delete a CSV file from storage, refresh the CSV list, and report the deletion.
+ * @param {{name: string}} csv - CSV list entry
+ * @returns {Function} thunk starting the deletion; it returns nothing
+ */
+export function removeCSV (csv) {
+  return (dispatch) => {
+    const csvStorage  = getStorageManager().getCSVStorage()
+
+    csvStorage.remove(csv.name)
+    .then(() => dispatch(listCSV()))
+    .then(() => {
+      message.success(`successfully deleted`)
+      dispatch(addLog('info', `${csv.name} deleted`))
+    })
+  }
+}
+
+/**
+ * Open a CSV file in the CSV editor window.
+ * @param {{name: string}} csv - CSV list entry
+ * @returns {Function} thunk opening the window; it dispatches nothing
+ */
+export function viewCSV (csv) {
+  return () => {
+    window.open(`./csv_editor.html?csv=${csv.name}`, '', 'width=600,height=500,scrollbars=true')
+  }
+}
+
+/**
+ * Save a CSV file's stored text to the user's downloads under its name.
+ * @param {{name: string, fullPath: string}} csv - CSV list entry
+ * @returns {Function} thunk starting the download; it dispatches nothing
+ */
+export function downloadCSV (csv) {
+  return () => {
+    getStorageManager().getCSVStorage().read(csv.fullPath, 'Text')
+    .then(text => {
+      const blob = new Blob([text])
+      FileSaver.saveAs(blob, csv.name)
+    })
+  }
+}
+
 export function listCSV () {
   return (dispatch, getState) => {
     const csvStorage = getStorageManager().getCSVStorage()
@@ -1312,6 +1357,46 @@ export function isVisionNameValid (name) {
       },
       () => false
     )
+  }
+}
+
+/**
+ * Open a Visual tab image in the vision editor window.
+ * @param {string} filePath - stored image file name
+ * @returns {Function} thunk opening the window; it dispatches nothing
+ */
+export function viewVision (filePath) {
+  return () => {
+    window.open(`./vision_editor.html?vision=${filePath}`, '', 'width=600,height=500,scrollbars=true')
+  }
+}
+
+/**
+ * Ask the user to confirm deleting a Visual tab image; on confirmation delete it and refresh the image list.
+ * @param {string} name - stored image file name
+ * @returns {Function} thunk returning the confirmation dialog handle
+ */
+export function deleteVision (name) {
+  return (dispatch) => {
+    return Modal.confirm({
+      title: 'Sure to delete?',
+      okText: 'Delete',
+      onOk: () => {
+        return getStorageManager()
+        .getVisionStorage()
+        .remove(name)
+        .then(() => {
+          message.success('Successfully deleted')
+          dispatch(listVisions())
+        })
+        .catch(e => {
+          log.error(e)
+        })
+      },
+      onCancel: () => {
+        return Promise.resolve(true)
+      }
+    })
   }
 }
 
