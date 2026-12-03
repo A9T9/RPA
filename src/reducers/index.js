@@ -582,6 +582,10 @@ export default function reducer (state = initialState, action) {
       return setIn(['editor', 'macrosExtra'], action.data, state)
     }
 
+    case T.SET_FILE_DESCRIPTIONS: {
+      return setIn(['fileDescriptions'], action.data, state)
+    }
+
     case ActionTypes.setMacroFolderStructure: {
       return setIn(['editor', 'macroFolderStructure'], action.data, state)
     }

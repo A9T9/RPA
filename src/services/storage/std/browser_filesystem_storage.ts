@@ -185,7 +185,7 @@ export class BrowserFileSystemStandardStorage extends StandardStorage implements
   protected __moveFile (filePath: string, newPath: string): Promise<void> {
     return this.fs.moveFile(
       this.resolvePath(filePath),
-      this.filePath(newPath, true)
+      this.copyTargetFilePath(filePath, newPath)
     )
     .then(() => {})
   }
@@ -193,9 +193,17 @@ export class BrowserFileSystemStandardStorage extends StandardStorage implements
   protected __copyFile (filePath: string, newPath: string): Promise<void> {
     return this.fs.copyFile(
       this.resolvePath(filePath),
-      this.filePath(newPath, true)
+      this.copyTargetFilePath(filePath, newPath)
     )
     .then(() => {})
+  }
+
+  /**
+   * Returns the sanitized id newPath names; the source file's name plays no
+   * part, since browser storage keeps no secondary-extension format.
+   */
+  protected copyTargetFilePath (_filePath: string, newPath: string): string {
+    return this.filePath(newPath, true)
   }
 
   protected __createDirectory (directoryPath: string): Promise<void> {

@@ -4,6 +4,7 @@ import { flatternTree } from '@/common/ts_utils'
 import type { MacroAgentToolResult } from './tools'
 import { VIRTUAL_FILE_AREAS, ROOT_PATH_PATTERN, VirtualFileArea, VirtualFileExtra, resolveVirtualPath, resolveVirtualFilePath, displayVirtualPath, formatCommandIndices } from './macro_agent_file_areas'
 import type { VirtualTextCodec } from './macro_agent_file_codecs'
+import { readFileDescription, writeFileDescription } from '@/services/kv_data/file_description_data'
 
 // The JSON types a file tool argument takes, keyed by their typeof name
 interface FileToolArgTypes {
@@ -70,7 +71,7 @@ function requireTextCodec (row: VirtualFileArea, shownPath: string): VirtualText
  */
 function requireFileExtra (row: VirtualFileArea, shownPath: string): VirtualFileExtra {
   if (row.extra === undefined) {
-    throw new Error(`${shownPath} has no writable metadata: set_file_meta sets macro breakpoints, and rename_file changes a name or folder`)
+    throw new Error(`${shownPath} keeps no breakpoints: only macros take breakpoints, while a description works in every area`)
   }
   return row.extra
 }
@@ -281,8 +282,32 @@ export async function renameVirtualFile (args: Record<string, unknown>): Promise
 }
 
 /**
- * Shows a file's stored format, size, last modified time, and the extra
- * record its area keeps beside it.
+ * Applies a set_file_meta breakpoint list, when the call passes one, and
+ * returns the result line it adds.
+ */
+async function storeFileBreakpoints (row: VirtualFileArea, storage: StandardStorage, relativePath: string, shownPath: string, breakpoints: number[] | undefined): Promise<string[]> {
+  if (breakpoints === undefined) {
+    return []
+  }
+  const stored = await requireFileExtra(row, shownPath).setBreakpoints(storage, relativePath, breakpoints)
+  return [`Set the breakpoints of ${shownPath}: ${formatCommandIndices(stored)}`]
+}
+
+/**
+ * Applies a set_file_meta description, when the call passes one, and returns
+ * the result line it adds; an empty description removes the stored one.
+ */
+async function storeFileDescription (row: VirtualFileArea, storage: StandardStorage, relativePath: string, shownPath: string, description: string | undefined): Promise<string[]> {
+  if (description === undefined) {
+    return []
+  }
+  await writeFileDescription(row.target, storage.filePath(relativePath), description)
+  return [description === '' ? `Removed the description of ${shownPath}` : `Set the description of ${shownPath}`]
+}
+
+/**
+ * Shows a file's stored format, size, last modified time, description, and
+ * the extra record its area keeps beside it.
  */
 export async function statVirtualFile (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
   const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
@@ -291,31 +316,40 @@ export async function statVirtualFile (args: Record<string, unknown>): Promise<M
   await requireExistingFile(storage, relativePath, shownPath)
 
   const entry = await storage.stat(relativePath)
+  const description = await readFileDescription(row.target, storage.filePath(relativePath))
   const lines = [
     shownPath,
     // An area without a text codec holds png images
     `format: ${row.textCodec === undefined ? 'png image' : row.textCodec.formatOf(relativePath)}`,
     `size: ${entry.size} bytes`,
     `modified: ${formatModifiedTime(entry.lastModified)}`,
+    `description: ${description === undefined ? 'none' : description}`,
     ...(row.extra === undefined ? [] : row.extra.describe(storage.filePath(relativePath)))
   ]
   return { text: lines.join('\n') }
 }
 
 /**
- * Replaces a macro's breakpoints, the 0-based command indices where playback
- * pauses.
+ * Sets any file's description, a macro's breakpoints (the 0-based command
+ * indices where playback pauses), or both. The breakpoints apply first, so a
+ * refused breakpoint list leaves the description unchanged.
  */
 export async function setVirtualFileMeta (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
   const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
   const shownPath = displayVirtualPath(row, relativePath)
-  const extra = requireFileExtra(row, shownPath)
-  const breakpoints = requireIndexList(args, 'breakpoints')
+  const description = optionalArg(args, 'description', 'string')
+  const breakpoints = args.breakpoints === undefined ? undefined : requireIndexList(args, 'breakpoints')
+  if (description === undefined && breakpoints === undefined) {
+    throw new Error(`set_file_meta for ${shownPath} names no field: pass description, breakpoints, or both`)
+  }
   const storage = getStorageManager().getStorageForTarget(row.target)
   await requireExistingFile(storage, relativePath, shownPath)
 
-  const stored = await extra.setBreakpoints(storage, relativePath, breakpoints)
-  return { text: `Set the breakpoints of ${shownPath}: ${formatCommandIndices(stored)}` }
+  const lines = [
+    ...await storeFileBreakpoints(row, storage, relativePath, shownPath, breakpoints),
+    ...await storeFileDescription(row, storage, relativePath, shownPath, description)
+  ]
+  return { text: lines.join('\n') }
 }
 
 /**
