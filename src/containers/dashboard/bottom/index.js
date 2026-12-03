@@ -133,29 +133,6 @@ class DashboardBottom extends React.Component {
     })
   }
 
-  removeCSV = (csv) => {
-    const csvStorage  = getStorageManager().getCSVStorage()
-
-    csvStorage.remove(csv.name)
-    .then(() => this.props.listCSV())
-    .then(() => {
-      message.success(`successfully deleted`)
-      this.props.addLog('info', `${csv.name} deleted`)
-    })
-  }
-
-  viewCSV = (csv) => {
-    window.open(`./csv_editor.html?csv=${csv.name}`, '', 'width=600,height=500,scrollbars=true')
-  }
-
-  downloadCSV = (csv) => {
-    getStorageManager().getCSVStorage().read(csv.fullPath, 'Text')
-    .then(text => {
-      const blob = new Blob([text])
-      FileSaver.saveAs(blob, csv.name)
-    })
-  }
-
   onImageFileChange = (e) => {
     const files = [].slice.call(e.target.files)
     if (!files || !files.length)  return
@@ -210,34 +187,8 @@ class DashboardBottom extends React.Component {
     })
   }
 
-  viewVision = (filePath) => {
-    window.open(`./vision_editor.html?vision=${filePath}`, '', 'width=600,height=500,scrollbars=true')
-  }
-
   duplicateVision = (name) => {
     this.props.duplicateVisionImage(name)
-  }
-
-  deleteVision = (name) => {
-    return Modal.confirm({
-      title: 'Sure to delete?',
-      okText: 'Delete',
-      onOk: () => {
-        return getStorageManager()
-        .getVisionStorage()
-        .remove(name)
-        .then(() => {
-          message.success('Successfully deleted')
-          this.props.listVisions()
-        })
-        .catch(e => {
-          log.error(e)
-        })
-      },
-      onCancel: () => {
-        return Promise.resolve(true)
-      }
-    })
   }
 
   addVisionNameToTargetBox = (filePath) => {
@@ -452,9 +403,9 @@ class DashboardBottom extends React.Component {
     return (
       <CsvList
         list={this.props.csvs}
-        viewCSV={this.viewCSV}
-        removeCSV={this.removeCSV}
-        downloadCSV={this.downloadCSV}
+        viewCSV={this.props.viewCSV}
+        removeCSV={this.props.removeCSV}
+        downloadCSV={this.props.downloadCSV}
       />
     )
   }
@@ -537,9 +488,9 @@ class DashboardBottom extends React.Component {
         query={this.state.searchImageText}
         isNameValid={this.props.isVisionNameValid}
         renameVision={this.props.renameVision}
-        viewVision={this.viewVision}
+        viewVision={this.props.viewVision}
         duplicateVision={this.duplicateVision}
-        deleteVision={this.deleteVision}
+        deleteVision={this.props.deleteVision}
         copyNameToTarget={this.addVisionNameToTargetBox}
       />
     )
