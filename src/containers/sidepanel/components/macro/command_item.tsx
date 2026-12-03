@@ -1,6 +1,8 @@
 import PropTypes from 'prop-types';
 import React from 'react';
 import { findDOMNode } from 'react-dom';
+import { Button, Tooltip } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
 
 import { commandText } from '@/common/command';
 import { MacroCommand } from '@/common/convert_utils';
@@ -71,7 +73,6 @@ export function commandRowClassName (tableProps: CommandRowStatusProps, record: 
 type CommandItemProps = {
   index:              number;
   command:            Command;
-  editable:           boolean;
   style?:             Record<string, string>;
   columnWidths:       Record<string, number>;
   tableWidth:         number;
@@ -81,11 +82,18 @@ type CommandItemProps = {
   onContextMenu:      (e: MouseEvent, command: Command) => void;
   onMouseEnterTarget: (e: MouseEvent, command: Command) => void;
   onMouseLeaveTarget: (e: MouseEvent, command: Command) => void;
-  onToggleComment:    (e: MouseEvent, command: Command) => void;
-  onDuplicate:        (e: MouseEvent, command: Command) => void;
   onMoveCommand:      (fromIndex: number, toIndex: number) => void;
   onDragStart:        (itemIndex: number) => void;
   onDragEnd:          (itemIndex: number) => void;
+  children?:          React.ReactNode;
+}
+
+type CommandOperationsProps = {
+  command:         Command;
+  editable:        boolean;
+  minWidth:        number;
+  onToggleComment: (e: MouseEvent, command: Command) => void;
+  onDuplicate:     (e: MouseEvent, command: Command) => void;
 }
 
 class InternalCommandItem extends React.Component<CommandItemProps> {
@@ -96,16 +104,14 @@ class InternalCommandItem extends React.Component<CommandItemProps> {
     className:          PropTypes.string,
     attributes:         PropTypes.object,
     command:            PropTypes.object.isRequired,
-    editable:           PropTypes.bool.isRequired,
     onClick:            PropTypes.func.isRequired,
     onContextMenu:      PropTypes.func.isRequired,
     onMouseEnterTarget: PropTypes.func.isRequired,
     onMouseLeaveTarget: PropTypes.func.isRequired,
-    onToggleComment:    PropTypes.func.isRequired,
-    onDuplicate:        PropTypes.func.isRequired,
     onMoveCommand:      PropTypes.func.isRequired,
     onDragStart:        PropTypes.func.isRequired,
-    onDragEnd:          PropTypes.func.isRequired
+    onDragEnd:          PropTypes.func.isRequired,
+    children:           PropTypes.node
   }
 
   static defaultProps = {
@@ -123,9 +129,8 @@ class InternalCommandItem extends React.Component<CommandItemProps> {
   }
 
   render () {
-    const { index, command, editable, isDragging, connectDropTarget, connectDragSource } = this.props as any
+    const { index, command, isDragging, connectDropTarget, connectDragSource } = this.props as any
     const decorate = compose(connectDragSource, connectDropTarget)
-    const hasDescription = command.description && command.description.length > 0
       /*
         {
           "serialFixed": 30,
@@ -148,7 +153,7 @@ class InternalCommandItem extends React.Component<CommandItemProps> {
         onContextMenu={this.onContextMenu as any}
       >
         <div className="row-col index-col" style={{ width: columnWidths.serialFixed }} >{index}</div>
-        <div className="row-col command-col" style={{ width : columnWidths.cmd * tableWidth, maxWidth: 170 }} title={commandText(command.cmd)}>
+        <div className="row-col command-col" style={{ width : columnWidths.cmd * tableWidth, maxWidth: columnWidths.cmdMaxFixed }} title={commandText(command.cmd)}>
           {repeatStr(command.indent * 2, '\u00A0')}{commandText(command.cmd)}
         </div>        
         <div
@@ -163,9 +168,64 @@ class InternalCommandItem extends React.Component<CommandItemProps> {
         <div className="row-col value-col" title={command.value}  style={{ width: columnWidths.value * tableWidth }} >
           {command.value}
         </div>
+        {this.props.children}
       </div>
     )
   }
+}
+
+/**
+ * Render the operations cell of one command row: the comment toggle, with the command description as its tooltip, and the duplicate button.
+ * @param props the row's command, whether the macro accepts edits, the cell's minimum width, and the comment toggle and duplicate handlers
+ * @returns the operations cell
+ */
+export function CommandOperationsColumn (props: CommandOperationsProps) {
+  const { command, editable } = props
+  const hasDescription = command.description && command.description.length > 0
+
+  return (
+    <div className="row-col op-col"  style={{ minWidth: props.minWidth }}>
+      {hasDescription ? (
+        <Tooltip title={command.description}>
+          <Button
+            disabled={!editable}
+            type="primary"
+            shape="circle"
+            size="small"
+            className='commentout-button'
+            onClick={(e) => {
+              props.onToggleComment(e as any, command)
+              e.stopPropagation()
+            }}
+          >
+          </Button>
+        </Tooltip>
+      ) : (
+        <Button
+          disabled={!editable}
+          shape="circle"
+          size="small"
+          className='commentout-button'
+          onClick={(e) => {
+            props.onToggleComment(e as any, command)
+            e.stopPropagation()
+          }}
+        >
+        </Button>
+      )}
+      <Button
+        disabled={!editable}
+        shape="circle"
+        size="small"
+        onClick={(e) => {
+          props.onDuplicate(e as any, command)
+          e.stopPropagation()
+        }}
+      >
+        <PlusOutlined />
+      </Button>
+    </div>
+  )
 }
 
 export const CommandItem = compose(
