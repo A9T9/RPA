@@ -35,19 +35,14 @@ import {
   editorCommandCount,
   editorSelectedCommand,
   editorSelectedCommandIndex,
-  getBreakpoints,
   getCurrentMacroId,
-  getDoneCommandIndices,
-  getErrorCommandIndices,
-  getShouldIgnoreTargetOptions,
-  getWarningCommandIndices,
-  isFocusOnCommandTable
+  getShouldIgnoreTargetOptions
 } from '@/recomputed'
 import { FocusArea } from '@/reducers/state'
 import { getLicenseService } from '@/services/license'
 import { Feature } from '@/services/license/types'
 import { getStorageManager } from '@/services/storage'
-import { CommandItem, commandRowClassName } from './command_item'
+import { CommandItem, commandRowClassName, commandTableStatusProps } from './command_item'
 import { waitForRenderComplete } from '@/common/utils';
 
 const newCommand = {
@@ -1029,13 +1024,9 @@ export default connect(
     selectedCommand: editorSelectedCommand(state),
     selectedCommandIndex: editorSelectedCommandIndex(state),
     commandCount: editorCommandCount(state),
-    breakpointIndices: getBreakpoints(state),
-    doneCommandIndices: getDoneCommandIndices(state),
-    errorCommandIndices: getErrorCommandIndices(state),
-    warningCommandIndices: getWarningCommandIndices(state),
+    ...commandTableStatusProps(state),
     macroId: getCurrentMacroId(state),
-    shouldIgnoreTargetOptions: getShouldIgnoreTargetOptions(state),
-    canUseKeyboardShortcuts: isFocusOnCommandTable(state)
+    shouldIgnoreTargetOptions: getShouldIgnoreTargetOptions(state)
   }),
   dispatch => bindActionCreators({...actions, ...simpleActions}, dispatch)
 )(MacroTable)

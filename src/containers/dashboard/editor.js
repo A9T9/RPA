@@ -40,7 +40,7 @@ import "react-virtualized/styles.css";
 
 import { SelectInput } from '../../components/select_input'
 import ScriptView from '../sidepanel/components/macro/script_view'
-import { CommandItem, CommandOperationsColumn, commandRowClassName } from '../sidepanel/components/macro/command_item'
+import { CommandItem, CommandOperationsColumn, commandRowClassName, commandTableStatusProps } from '../sidepanel/components/macro/command_item'
 import { getStorageManager } from '../../services/storage'
 import inspector from '../../common/inspector'
 import { Player } from '../../common/player'
@@ -53,12 +53,7 @@ import {
   editorSelectedCommand,
   editorSelectedCommandIndex,
   editorCommandCount,
-  getBreakpoints,
   getCurrentMacroId,
-  getDoneCommandIndices,
-  getErrorCommandIndices,
-  getWarningCommandIndices,
-  isFocusOnCommandTable,
   isScriptViewActive
 } from '../../recomputed'
 import { primaryModifier } from '../../common/ts_utils';
@@ -1809,12 +1804,8 @@ export default connect(
     selectedCommand: editorSelectedCommand(state),
     selectedCommandIndex: editorSelectedCommandIndex(state),
     commandCount: editorCommandCount(state),
-    breakpointIndices: getBreakpoints(state),
-    doneCommandIndices: getDoneCommandIndices(state),
-    errorCommandIndices: getErrorCommandIndices(state),
-    warningCommandIndices: getWarningCommandIndices(state),
+    ...commandTableStatusProps(state),
     macroId: getCurrentMacroId(state),
-    canUseKeyboardShortcuts: isFocusOnCommandTable(state),
     scriptViewActive: isScriptViewActive(state)
   }),
   dispatch => bindActionCreators({...actions, ...simpleActions}, dispatch)
