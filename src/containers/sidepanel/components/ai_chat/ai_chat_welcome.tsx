@@ -3,6 +3,7 @@ import { Button } from 'antd'
 
 import { getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { MacroResultStatus } from '@/services/kv_data/macro_extra_data'
+import { getMacroExtraByMacroId } from '@/recomputed'
 import type { AiChatStateProps } from './index'
 
 // one welcome chip: a prompt to send, or a replay of the loaded macro
@@ -75,7 +76,7 @@ const welcomeExamplePrompts = ({ editing, macrosExtra, logs, welcomeChipSeed }: 
 
   // did the loaded macro's last run fail? (same per-macro status the file
   // tree and status bar use)
-  const extra = src && src.id && macrosExtra ? macrosExtra[src.id] : null
+  const extra = src && src.id && macrosExtra ? getMacroExtraByMacroId(macrosExtra, src.id) : null
   const lastRunFailed = !!(extra && (extra.status === MacroResultStatus.Error || extra.status === MacroResultStatus.ErrorInSub))
   const lastError = (logs || [])
     .slice()
