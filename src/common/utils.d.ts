@@ -1,7 +1,5 @@
 import { string } from 'prop-types'
 
-export const withFileExtension: (origName: string, fn: Function) => string | Promise<string>
-
 export const validateStandardName: (name: string, isFileName?: boolean) => void
 
 export const sanitizeFileName: (fileName: string) => string
