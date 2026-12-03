@@ -40,7 +40,7 @@ import { getMacroMonitor } from '@/services/player/monitor/macro_monitor'
 import { hasUnsavedMacro } from '@/recomputed'
 import { store } from '@/redux'
 import { searchVision } from '@/search_vision'
-import { isOcrSpaceEngine, listedOcrEngineNames, ocrEngineNameForNumber, ocrEngineNumberForName, ocrLanguageTag, ocrMatchRect, osLocalOcrEngineName, searchTextInOCRResponse } from '@/services/ocr'
+import { listedOcrEngineNames, ocrEngineNameForNumber, ocrEngineNumberForName, ocrEngineReader, ocrLanguageTag, ocrMatchRect, osLocalOcrEngineName, searchTextInOCRResponse } from '@/services/ocr'
 import { OcrHighlightType } from '@/services/ocr/types'
 import { delayMs, setIn, dataURItoBlob, ensureExtName, cloneSerializableLocalStorage } from '@/common/utils'
 import { subImage } from '@/common/dom_utils'
@@ -4884,7 +4884,7 @@ function parsedResultsToText (response) {
 // rather than settling for the bad read.
 function ocrSpaceUpgradeNote () {
   const cfg = store.getState().config || {}
-  if (isOcrSpaceEngine(cfg.ocrEngine)) return '' // already reading with OCR.Space
+  if (ocrEngineReader(cfg.ocrEngine) === 'ocrSpace') return '' // already reading with OCR.Space
   const osLocalOcr = `{engine: '${osLocalOcrEngineName()}'}`
   const xmoduleHint = cfg.ocrEngine == 99
     ? ''

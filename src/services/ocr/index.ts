@@ -21,16 +21,20 @@ import { getNativeFileSystemAPI } from '../filesystem'
 import { getXModule2API } from '../xmodules2/native'
 import { base64 } from '../../common/base64'
 
+// What reads a classic engine's images: a local reader in the XModule host,
+// the configured AI provider, or the OCR.Space cloud service
+export type OcrEngineReader = 'local' | 'aiProvider' | 'ocrSpace'
+
 // One classic OCR engine: the number Settings and classic macros store, the
 // label error messages give that number, the names a JS script writes for it
-// (listed in errors), the names still accepted but left unlisted, and whether
-// it reads through OCR.Space
+// (listed in errors), the names still accepted but left unlisted, and what
+// reads its images
 interface OcrEngineRow {
   number: number
   label: string
   names: readonly string[]
   deprecatedNames: readonly string[]
-  ocrSpace: boolean
+  reader: OcrEngineReader
 }
 
 
@@ -85,14 +89,14 @@ const OS_LOCAL_OCR_ENGINE_NAMES = { windows: 'builtin_win', mac: 'builtin_mac' }
 const OCR_ENGINE_ROWS: readonly OcrEngineRow[] = [
   // cross-platform ocrs in the XModule host, the same recognition on every
   // OS; 'javascript' names the removed Tesseract engine
-  { number: 98, label: 'built-in cross-platform', names: ['builtin'], deprecatedNames: ['javascript'], ocrSpace: false },
+  { number: 98, label: 'built-in cross-platform', names: ['builtin'], deprecatedNames: ['javascript'], reader: 'local' },
   // OS reader: Windows.Media.Ocr or Apple Vision
-  { number: 99, label: 'OS reader', names: Object.values(OS_LOCAL_OCR_ENGINE_NAMES), deprecatedNames: ['xmodule'], ocrSpace: false },
+  { number: 99, label: 'OS reader', names: Object.values(OS_LOCAL_OCR_ENGINE_NAMES), deprecatedNames: ['xmodule'], reader: 'local' },
   // the configured AI provider as OCR engine (task 'aiocr')
-  { number: 90, label: 'AI provider', names: ['aiprovider'], deprecatedNames: [], ocrSpace: false },
-  { number: 1, label: 'OCR.Space', names: ['ocrspace_engine1'], deprecatedNames: [], ocrSpace: true },
-  { number: 2, label: 'OCR.Space', names: ['ocrspace_engine2'], deprecatedNames: [], ocrSpace: true },
-  { number: 3, label: 'OCR.Space', names: ['ocrspace_engine3'], deprecatedNames: [], ocrSpace: true }
+  { number: 90, label: 'AI provider', names: ['aiprovider'], deprecatedNames: [], reader: 'aiProvider' },
+  { number: 1, label: 'OCR.Space', names: ['ocrspace_engine1'], deprecatedNames: [], reader: 'ocrSpace' },
+  { number: 2, label: 'OCR.Space', names: ['ocrspace_engine2'], deprecatedNames: [], reader: 'ocrSpace' },
+  { number: 3, label: 'OCR.Space', names: ['ocrspace_engine3'], deprecatedNames: [], reader: 'ocrSpace' }
 ]
 
 // BCP-47 tag for an OCR.space language code — what the OS engines (and the
@@ -148,10 +152,11 @@ export const listedOcrEngineNames = (): readonly string[] =>
   OCR_ENGINE_ROWS.flatMap((engine) => engine.names)
 
 /**
- * Return whether a classic engine number selects an OCR.Space cloud engine.
+ * Return what reads a classic engine number's images, or undefined when no
+ * engine holds that number.
  */
-export const isOcrSpaceEngine = (engineNumber: number): boolean =>
-  OCR_ENGINE_ROWS.some((engine) => engine.ocrSpace && engine.number === engineNumber)
+export const ocrEngineReader = (engineNumber: number): OcrEngineReader | undefined =>
+  OCR_ENGINE_ROWS.find((engine) => engine.number === engineNumber)?.reader
 
 /**
  * Return whether a classic engine number selects any engine.
@@ -311,7 +316,7 @@ export function runOCR (options: RunOCROptions): Promise<any> {
   const recordCloudCall = captureExecutionCloudCall('ocrspace')
   const scaleStr = (options.scale + '').toLowerCase()
   const scale    = ['true', 'false'].indexOf(scaleStr) !== -1 ? scaleStr : 'true'
-  const engine   = (options.engine !== undefined && isOcrSpaceEngine(options.engine)) ? options.engine : 1
+  const engine   = (options.engine !== undefined && ocrEngineReader(options.engine) === 'ocrSpace') ? options.engine : 1
   const singleRun = (): Promise<OcrResponse> => {
     return options.getApiUrlAndApiKey()
     .then(server => {
