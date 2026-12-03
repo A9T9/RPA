@@ -9,7 +9,7 @@ import { compose } from '@/common/ts_utils'
 import { prompt } from '@/components/prompt'
 import log from '@/common/log'
 import storage from '../common/storage'
-import { saveEditingAsExisted,editTestCase, editNewTestCase, setMacrosExtra, findSamePathMacro, saveEditing, updateMacroPlayStatus, moveMacroExtra, updateUI,selectCommand, copyCommand, cutCommand, pasteCommand, addLog, addTestCases, listCSV, listVisions } from './index'
+import { saveEditingAsExisted,editTestCase, editNewTestCase, setMacrosExtra, findSamePathMacro, saveEditing, updateMacroPlayStatus, moveMacroExtra, dropMacroExtra, updateUI,selectCommand, copyCommand, cutCommand, pasteCommand, addLog, addTestCases, listCSV, listVisions } from './index'
 import { getCurrentMacroId, getMacroFileNodeData, getMacrosExtra, getMacroFileNodeList, findMacroNodeWithCaseInsensitiveFullPath, getMacroFolderNodeList, getFilteredMacroFileNodeData, findMacroNodeWithCaseInsensitiveRelativePath, getShouldIgnoreTargetOptions, isJsFirstMode } from '@/recomputed'
 import { FileNodeData, FileNodeType } from '@/components/tree_file'
 import { MacroExtraData } from '@/services/kv_data/macro_extra_data'
@@ -229,6 +229,7 @@ export const ActionFactories = {
 
       if (confirm(`Sure to delete ${dir} and all its content?`)) {
         return macroStorage.remove(dir, true)
+        .then(() => dispatch(dropMacroExtra(dir)))
         .catch((e: Error) => {
           Modal.warn({
             title:   'Failed to delete folder',
