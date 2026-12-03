@@ -16,7 +16,7 @@ import { currentDesktopOs, currentDesktopOsName } from '@/common/ts_utils'
 import { cn } from '@/common/utils'
 import { ocrViewport, isXModuleOcrAvailable } from '@/modules/ocr'
 import { store } from '@/redux'
-import { isOcrSpaceFreeKey, testOcrSpaceAPIKey, installedLocalOcrLanguages, ocrEngineReader, osLocalOcrEngineName } from '@/services/ocr'
+import { isOcrSpaceFreeKey, testOcrSpaceAPIKey, installedLocalOcrLanguages, ocrEngineNameForNumber, ocrEngineReader, osLocalOcrEngineName } from '@/services/ocr'
 import { ocrLanguageOptions } from '@/services/ocr/languages'
 import { State } from '@/reducers/state'
 
@@ -170,7 +170,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
             {/* id 98, {engine: 'builtin'} in JS scripts: the ocrs engine in
                 the native app — the SAME recognition on every OS. */}
             <Radio value="98" onClick={() => this.onChangeDefaultOCREngine('98')}>
-              Built-in Cross-Platform OCR (ID &ldquo;builtin&rdquo;)
+              Built-in Cross-Platform OCR (ID &ldquo;{ocrEngineNameForNumber(98)}&rdquo;)
             </Radio>
             {/* id 99: the OS reader (Windows.Media.Ocr / Apple Vision).
                 On Linux there is no separate OS reader — both ids run the
@@ -193,10 +193,10 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
             value={'' + config.ocrEngine}
           >
             <Radio value="2" onClick={() => this.onChangeDefaultOCREngine('2')}>
-              OCR.Space, Engine2 (ID &ldquo;ocrspace_engine2&rdquo;)
+              OCR.Space, Engine2 (ID &ldquo;{ocrEngineNameForNumber(2)}&rdquo;)
             </Radio>
             <Radio value="3" onClick={() => this.onChangeDefaultOCREngine('3')}>
-              OCR.Space, Engine3 (ID &ldquo;ocrspace_engine3&rdquo;)
+              OCR.Space, Engine3 (ID &ldquo;{ocrEngineNameForNumber(3)}&rdquo;)
             </Radio>
             {/* id 90, {engine: 'aiprovider'}: the configured AI provider as
                 OCR engine — like using ai.ask for OCR, but integrated with
@@ -209,7 +209,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
               >
                 AI Provider
               </a>
-              {' '}(ID &ldquo;aiprovider&rdquo;)
+              {' '}(ID &ldquo;{ocrEngineNameForNumber(90)}&rdquo;)
             </Radio>
           </Radio.Group>
           <div>
