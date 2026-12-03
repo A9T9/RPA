@@ -12,7 +12,7 @@ import { getPlayTab } from '@/ext/common/tab'
 import { isWebTab, pickBridgeTab } from '@/common/tab_utils'
 import Ext from '@/common/web_extension'
 import { store } from '@/redux'
-import { getStorageManager } from '@/services/storage'
+import { getStorageManager, StorageTarget } from '@/services/storage'
 import { showDesktopLastInputMark, flashDesktopBorder } from '@/services/desktop_border'
 import { ensureDesktopApp, getDesktopAppClient, macroRunTarget } from '@/services/desktop_app'
 import { getNativeXYAPI } from '@/services/xy'
@@ -29,7 +29,7 @@ import { scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from
 import { desktopCaptureClickOrigin, desktopCaptureClickScale, desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from '../computer_use/model'
 import { VIRTUAL_FILE_AREA_LIST } from './macro_agent_file_areas'
-import { listVirtualFiles, readVirtualFile, writeVirtualFile, editVirtualFile, virtualMacroId } from './macro_agent_file_tools'
+import { listVirtualFiles, readVirtualFile, writeVirtualFile, editVirtualFile, renameVirtualFile, virtualFileChange, VirtualFileChange } from './macro_agent_file_tools'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
 // to the provider-specific format (Anthropic tools / OpenAI function tools)
@@ -39,6 +39,36 @@ export interface MacroAgentToolResult {
   text: string
   base64Image?: string
   isError?: boolean
+}
+
+// The follow-up each area's panel needs after a file tool changes one of its
+// files. Macro storage events reload the macro tree themselves, so a macro
+// change moves only the editor holding it; the other panels list their files
+// only when asked.
+const FILE_CHANGE_FOLLOW_UPS: Record<StorageTarget, (change: VirtualFileChange) => Promise<unknown>> = {
+  [StorageTarget.Macro]: followMacroChange,
+  [StorageTarget.CSV]: () => store.dispatch(act.listCSV()),
+  [StorageTarget.Screenshot]: () => store.dispatch(act.listScreenshots()),
+  [StorageTarget.Vision]: () => store.dispatch(act.listVisions())
+}
+
+/**
+ * Reloads the editor from a changed macro's file when it holds that macro, so
+ * the editor, get_macro and run_macro read the new text under its current
+ * name; in file mode a renamed macro's play status leaves its old id, as the
+ * macro tree's own rename does. Ids compare case-insensitively, as the
+ * editor's own stale-macro check does.
+ */
+async function followMacroChange (change: VirtualFileChange): Promise<void> {
+  const editing = store.getState().editor.editing
+  const src = editing.meta && editing.meta.src
+  const editorId = src && typeof src.id === 'string' ? src.id.toLowerCase() : undefined
+  await (change.fromId !== change.toId && getStorageManager().isXFileMode()
+    ? store.dispatch(act.updateMacroPlayStatus(change.fromId, null))
+    : Promise.resolve())
+  await (editorId === change.fromId.toLowerCase()
+    ? store.dispatch(act.editTestCase(change.toId))
+    : Promise.resolve())
 }
 
 // True when the editor holds a preinstalled demo macro the user has not
@@ -401,7 +431,7 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
   },
   {
     name: 'list_files',
-    description: `List the extension's virtual files. Without "path" it lists the areas (${VIRTUAL_FILE_AREA_LIST}) and what each holds; with an area or folder path it lists every folder and file below it, with sizes. These files live in the extension's own storage (browser or hard-drive mode, whichever the user selected). There is no shell: list_files, read_file, write_file and edit_file are the whole file system.`,
+    description: `List the extension's virtual files. Without "path" it lists the areas (${VIRTUAL_FILE_AREA_LIST}) and what each holds; with an area or folder path it lists every folder and file below it, with sizes. These files live in the extension's own storage (browser or hard-drive mode, whichever the user selected). There is no shell: list_files, read_file, write_file, edit_file and rename_file are the whole file system.`,
     parameters: {
       type: 'object',
       properties: {
@@ -447,6 +477,18 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
         replace_all: { type: 'boolean', description: 'Optional. True replaces every occurrence of old_string.' }
       },
       required: ['path', 'old_string', 'new_string']
+    }
+  },
+  {
+    name: 'rename_file',
+    description: `Rename a virtual file, or move it to another folder of the same area, e.g. "/macros/AI Generated/login.js" to "/macros/Login/sign_in.js". Works in every area (${VIRTUAL_FILE_AREA_LIST}). new_path must be free and keep the format the old name selects, so a JS script macro keeps its .js suffix. Missing folders are created. When the editor holds the renamed macro it reopens it under the new name. Macros that name a renamed image, datasource or macro keep the old name; update them with edit_file.`,
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'The current file path, starting with its area.' },
+        new_path: { type: 'string', description: 'The new file path, in the same area.' }
+      },
+      required: ['path', 'new_path']
     }
   }
 ]
@@ -1733,9 +1775,11 @@ export class MacroAgentTools {
         case 'read_file':
           return await readVirtualFile(args || {})
         case 'write_file':
-          return await this.reloadEditorAfter(args || {}, writeVirtualFile)
+          return await this.followFileChange(args || {}, writeVirtualFile)
         case 'edit_file':
-          return await this.reloadEditorAfter(args || {}, editVirtualFile)
+          return await this.followFileChange(args || {}, editVirtualFile)
+        case 'rename_file':
+          return await this.followFileChange(args || {}, renameVirtualFile)
         default:
           return { text: `Unknown tool: ${name}`, isError: true }
       }
@@ -1752,20 +1796,15 @@ export class MacroAgentTools {
     return store.getState().editor.editing
   }
 
-  // A write or edit of the macro file the editor holds reloads the editor
-  // from storage, so the editor, get_macro and run_macro read the new text.
-  // Ids compare case-insensitively, as the editor's own stale-macro check does.
-  private reloadEditorAfter = async (
+  // A file tool that changes a file brings the panel showing its area up to
+  // date afterwards, through the area's FILE_CHANGE_FOLLOW_UPS row
+  private followFileChange = async (
     args: Record<string, unknown>,
     fileTool: (args: Record<string, unknown>) => Promise<MacroAgentToolResult>
   ): Promise<MacroAgentToolResult> => {
     const result = await fileTool(args)
-    const fileId = virtualMacroId(args)
-    const src = this.getEditing().meta && this.getEditing().meta.src
-    const editorId = src && typeof src.id === 'string' ? src.id.toLowerCase() : undefined
-    await (fileId !== undefined && editorId === fileId.toLowerCase()
-      ? store.dispatch(act.editTestCase(fileId))
-      : Promise.resolve())
+    const change = virtualFileChange(args)
+    await FILE_CHANGE_FOLLOW_UPS[change.storageTarget](change)
     return result
   }
 
