@@ -71,23 +71,43 @@ import { MacroInspector } from '@/services/player/monitor/types'
 import { parseProxyUrl, setProxy } from '@/services/proxy'
 import { ProxyScheme } from '@/services/proxy/types'
 import { getStorageManager, StorageTarget } from '@/services/storage'
+import { Content } from '@/services/storage/std/standard_storage'
+import { ReadFileType } from '@/common/filesystem'
 import { visionLocate, visionPrompt } from '@/services/ai/vision_prompt/service'
 import { AIProviderConfig, getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { getXFile } from '@/services/xmodules/xfile'
 import { getXLocal } from '@/services/xmodules/xlocal'
 import { getNativeXYAPI, getLastMouseEventError, MouseButton, MouseEventType } from '@/services/xy'
 
-/** A stored resource file area that uiv.files and localStorageExport resolve file names in */
+/** The read formats a resource file area exports its files in */
+type ResourceReadFormat = Extract<ReadFileType, 'Text' | 'ArrayBuffer'>
+
+/** Each resource read format's conversion of read content into the part an export blob holds */
+const EXPORT_BLOB_PART_BY_READ_FORMAT: Record<ResourceReadFormat, (content: Content) => BlobPart> = {
+  Text: (content) => content as string,
+  ArrayBuffer: (content) => new Uint8Array(content as ArrayBuffer)
+}
+
+/**
+ * A stored resource file area that uiv.files and localStorageExport resolve
+ * file names in; `ext` matches the extensions `blobTypeByExtension` keys,
+ * each key a lower-case extension mapped to its exported MIME type
+ */
 type ResourceFileStore = {
   id: string
   ext: RegExp
+  blobTypeByExtension: Readonly<Record<string, string>>
   defaultExt: string
   label: string
   storageTarget: StorageTarget
+  readFormat: ResourceReadFormat
 }
 
-/** The CSV/TXT tab's resource file area, read by name in localStorageExport's text branch */
-const CSV_FILE_STORE: ResourceFileStore = { id: 'csv', ext: /\.(csv|txt)$/i, defaultExt: '.txt', label: 'the CSV/TXT tab', storageTarget: StorageTarget.CSV }
+/** Build a resource file area whose extension test matches the extensions its blob types name */
+const resourceFileStore = (spec: Omit<ResourceFileStore, 'ext'>): ResourceFileStore => ({
+  ...spec,
+  ext: new RegExp(`\\.(${Object.keys(spec.blobTypeByExtension).join('|')})$`, 'i')
+})
 
 /**
  * The resource file areas in name-resolution order, shared by uiv.files and
@@ -95,9 +115,9 @@ const CSV_FILE_STORE: ResourceFileStore = { id: 'csv', ext: /\.(csv|txt)$/i, def
  * resolving the way it always did for callers that never knew Vision existed.
  */
 export const RESOURCE_FILE_STORES: readonly ResourceFileStore[] = [
-  CSV_FILE_STORE,
-  { id: 'screenshots', ext: /\.png$/i, defaultExt: '.png', label: 'the Screenshots tab', storageTarget: StorageTarget.Screenshot },
-  { id: 'vision', ext: /\.png$/i, defaultExt: '.png', label: 'the Vision tab', storageTarget: StorageTarget.Vision }
+  resourceFileStore({ id: 'csv', blobTypeByExtension: { csv: 'text/csv', txt: 'text/plain' }, defaultExt: '.txt', label: 'the CSV/TXT tab', storageTarget: StorageTarget.CSV, readFormat: 'Text' }),
+  resourceFileStore({ id: 'screenshots', blobTypeByExtension: { png: 'image/png' }, defaultExt: '.png', label: 'the Screenshots tab', storageTarget: StorageTarget.Screenshot, readFormat: 'ArrayBuffer' }),
+  resourceFileStore({ id: 'vision', blobTypeByExtension: { png: 'image/png' }, defaultExt: '.png', label: 'the Vision tab', storageTarget: StorageTarget.Vision, readFormat: 'ArrayBuffer' })
 ]
 
 // map a native mouse event type to its desktop input-cue kind (see
@@ -2241,48 +2261,22 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
         })
       }
 
-      // .csv and .txt share one store (the CSV/TXT tab) — both export from it
-      if (CSV_FILE_STORE.ext.test(target)) {
-        const csvStorage = getStorageManager().getStorageForTarget(CSV_FILE_STORE.storageTarget)
+      // .csv and .txt share the CSV/TXT tab; .png lives in TWO tabs:
+      // Screenshots (captures) and Vision (the match images uiv.findImage /
+      // XClick / visualAssert use, written by uiv.shot.area and the AI chat's
+      // save_element_image). Screenshots is tried before Vision, so a name in
+      // both resolves to the capture; uivStore rides in from
+      // uiv.files.exportToDownloads when the caller named a tab explicitly.
+      const exportFileStores = RESOURCE_FILE_STORES.filter((fileStore) => fileStore.ext.test(target))
 
-        return csvStorage.exists(target).then((existed) => {
-          if (!existed) throw new Error(`${target} doesn't exist`)
-
-          return csvStorage.read(target, 'Text').then((text) => {
-            // a typed blob keeps the right extension even where the name is
-            // decided from the MIME type (a second net under the
-            // onDeterminingFilename suggestion, which another extension's
-            // listener can override)
-            const type = /\.csv$/i.test(target) ? 'text/csv' : 'text/plain'
-            return saveToDownloads(new Blob([text], { type }), target).then(() => {
-              if (deleteAfterExport) {
-                csvStorage.remove(target).then(() => store.dispatch(act.listStorageTargetFiles(CSV_FILE_STORE.storageTarget)))
-              }
-
-              return result
-            })
-          })
-        })
-      }
-
-      // .png lives in TWO tabs: Screenshots (captures) and Vision (the match
-      // images uiv.findImage / XClick / visualAssert use, written by
-      // uiv.shot.area and the AI chat's save_element_image). Exporting only
-      // ever read Screenshots, so a vision image reported "doesn't exist"
-      // however plainly the user could see it in the panel. Screenshots is
-      // still tried FIRST, so a name that always resolved there keeps
-      // resolving there; uivStore rides in from uiv.files.exportToDownloads
-      // when the caller named a tab explicitly.
-      const pngFileStores = RESOURCE_FILE_STORES.filter((fileStore) => fileStore !== CSV_FILE_STORE && fileStore.ext.test(target))
-
-      if (pngFileStores.length > 0) {
+      if (exportFileStores.length > 0) {
         const wantedStore = (command as any).uivStore
-        const pngStores = pngFileStores
+        const exportStores = exportFileStores
           .filter((fileStore) => !wantedStore || fileStore.id === wantedStore)
           .map((fileStore) => ({ fileStore, storage: getStorageManager().getStorageForTarget(fileStore.storageTarget) }))
 
         const findStore = async () => {
-          for (const s of pngStores) {
+          for (const s of exportStores) {
             if (await s.storage.exists(target)) return s
           }
           return null
@@ -2291,10 +2285,21 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
         return findStore().then((hit) => {
           if (!hit) throw new Error(`${target} doesn't exist`)
 
-          return hit.storage.read(target, 'ArrayBuffer').then((buffer) => {
-            return saveToDownloads(new Blob([new Uint8Array(buffer as ArrayBuffer)], { type: 'image/png' }), target).then(() => {
+          const { fileStore, storage } = hit
+          return storage.read(target, fileStore.readFormat).then((content) => {
+            // a typed blob keeps the right extension even where the name is
+            // decided from the MIME type (a second net under the
+            // onDeterminingFilename suggestion, which another extension's
+            // listener can override)
+            const extensionMatch = target.match(fileStore.ext)
+            if (!extensionMatch) {
+              throw new Error(`localStorageExport: '${target}' does not end in an extension ${fileStore.label} holds (${fileStore.ext}), although that tab was chosen by it`)
+            }
+            const type = fileStore.blobTypeByExtension[extensionMatch[1].toLowerCase()]
+            const blob = new Blob([EXPORT_BLOB_PART_BY_READ_FORMAT[fileStore.readFormat](content)], { type })
+            return saveToDownloads(blob, target).then(() => {
               if (deleteAfterExport) {
-                hit.storage.remove(target).then(() => store.dispatch(act.listStorageTargetFiles(hit.fileStore.storageTarget)))
+                storage.remove(target).then(() => store.dispatch(act.listStorageTargetFiles(fileStore.storageTarget)))
               }
 
               return result
