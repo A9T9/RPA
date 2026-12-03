@@ -8,6 +8,7 @@ import { commandText } from '@/common/command';
 import { MacroCommand } from '@/common/convert_utils';
 import { compose, repeatStr } from '@/common/ts_utils';
 import { cn } from '@/common/utils';
+import { getBreakpoints, getDoneCommandIndices, getErrorCommandIndices, getWarningCommandIndices, isFocusOnCommandTable } from '@/recomputed';
 import { State } from '@/reducers/state';
 import { DragSource, DragSourceConnector, DragSourceMonitor, DropTarget, DropTargetConnector, DropTargetMonitor } from 'react-dnd';
 
@@ -19,14 +20,26 @@ type Command = MacroCommand & {
   realIndex: number;
 }
 
-type CommandRowStatusProps = {
-  editing:                 State['editor']['editing'];
-  player:                  State['player'];
-  breakpointIndices:       number[];
-  doneCommandIndices:      number[];
-  errorCommandIndices:     number[];
-  warningCommandIndices:   number[];
-  canUseKeyboardShortcuts: boolean;
+type CommandTableStatusProps = ReturnType<typeof commandTableStatusProps>
+
+type CommandRowStatusProps = CommandTableStatusProps & {
+  editing: State['editor']['editing'];
+  player:  State['player'];
+}
+
+/**
+ * Map store state to the command index lists and keyboard focus flag both macro command tables read.
+ * @param state the store state
+ * @returns the current macro's breakpoint, done, error, and warning command indices, and whether the command table holds keyboard focus
+ */
+export function commandTableStatusProps (state: State) {
+  return {
+    breakpointIndices:       getBreakpoints(state),
+    doneCommandIndices:      getDoneCommandIndices(state),
+    errorCommandIndices:     getErrorCommandIndices(state),
+    warningCommandIndices:   getWarningCommandIndices(state),
+    canUseKeyboardShortcuts: isFocusOnCommandTable(state)
+  }
 }
 
 /**
