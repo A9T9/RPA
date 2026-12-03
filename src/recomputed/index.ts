@@ -9,6 +9,11 @@ import { Without } from '@/common/types';
 import { State, FolderExtraData, RunBy, FocusArea } from '@/reducers/state';
 import { PREINSTALL_ROOT_FOLDER, PREINSTALL_CLASSIC_ROOT_FOLDER } from '@/config/preinstall_macros';
 
+/** Names each per-macro extra field holding a list of command indices. */
+export type CommandIndexField = {
+  [K in keyof MacroExtraData]-?: NonNullable<MacroExtraData[K]> extends number[] ? K : never
+}[keyof MacroExtraData]
+
 export const getCurrentMacroId = createSelector(
   [
     (state: State) => state.editor.editing.meta.src
@@ -18,49 +23,35 @@ export const getCurrentMacroId = createSelector(
   }
 )
 
-export const getBreakpoints = createSelector(
-  [
-    (state: State) => state.editor.macrosExtra,
-    getCurrentMacroId
-  ],
-  (macrosExtra: Record<string, FolderExtraData | MacroExtraData>, macroId: string) => {
-    return getMacroExtraByMacroId(macrosExtra, macroId).breakpointIndices || []
-  }
-)
-
-export function getBreakpointsByMacroId (state: State, macroId: string) {
-  return getMacroExtraByMacroId(state.editor.macrosExtra, macroId).breakpointIndices || []
+/**
+ * Returns one command-index list stored for a macro, or an empty list when none is stored.
+ */
+export function getCommandIndicesByMacroId (macrosExtra: State['editor']['macrosExtra'], macroId: string, field: CommandIndexField): number[] {
+  return getMacroExtraByMacroId(macrosExtra, macroId)[field] || []
 }
 
-export const getDoneCommandIndices = createSelector(
-  [
-    (state: State) => state.editor.macrosExtra,
-    getCurrentMacroId
-  ],
-  (macrosExtra: Record<string, FolderExtraData | MacroExtraData>, macroId: string) => {
-    return getMacroExtraByMacroId(macrosExtra, macroId).doneCommandIndices || []
-  }
-)
+/**
+ * Creates a memoized selector reading one command-index list of the macro open in the editor.
+ */
+function createCommandIndexSelector (field: CommandIndexField) {
+  return createSelector(
+    [
+      (state: State) => state.editor.macrosExtra,
+      getCurrentMacroId
+    ],
+    (macrosExtra: State['editor']['macrosExtra'], macroId: string) => {
+      return getCommandIndicesByMacroId(macrosExtra, macroId, field)
+    }
+  )
+}
 
-export const getWarningCommandIndices = createSelector(
-  [
-    (state: State) => state.editor.macrosExtra,
-    getCurrentMacroId
-  ],
-  (macrosExtra: Record<string, FolderExtraData | MacroExtraData>, macroId: string) => {
-    return getMacroExtraByMacroId(macrosExtra, macroId).warningCommandIndices || []
-  }
-)
+export const getBreakpoints = createCommandIndexSelector('breakpointIndices')
 
-export const getErrorCommandIndices = createSelector(
-  [
-    (state: State) => state.editor.macrosExtra,
-    getCurrentMacroId
-  ],
-  (macrosExtra: Record<string, FolderExtraData | MacroExtraData>, macroId: string) => {
-    return getMacroExtraByMacroId(macrosExtra, macroId).errorCommandIndices || []
-  }
-)
+export const getDoneCommandIndices = createCommandIndexSelector('doneCommandIndices')
+
+export const getWarningCommandIndices = createCommandIndexSelector('warningCommandIndices')
+
+export const getErrorCommandIndices = createCommandIndexSelector('errorCommandIndices')
 
 export const isFocusOnCommandTable = createSelector(
   [(state: State) => state],
