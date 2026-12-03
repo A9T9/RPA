@@ -28,7 +28,8 @@ import { Point } from '@/common/types'
 import { scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 import { desktopCaptureClickOrigin, desktopCaptureClickScale, desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from '../computer_use/model'
-import { VIRTUAL_FILE_AREA_LIST, listVirtualFiles, readVirtualFile, writeVirtualFile, editVirtualFile, virtualMacroId } from './macro_agent_file_tools'
+import { VIRTUAL_FILE_AREA_LIST } from './macro_agent_file_areas'
+import { listVirtualFiles, readVirtualFile, writeVirtualFile, editVirtualFile, virtualMacroId } from './macro_agent_file_tools'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
 // to the provider-specific format (Anthropic tools / OpenAI function tools)
