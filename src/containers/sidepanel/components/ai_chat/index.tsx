@@ -37,6 +37,9 @@ type ChatTitleDraft = Pick<ChatRecord, 'id' | 'title'>
 // sub-tab of the AI chat section: the chat itself, or the saved chats list
 type AiChatPane = 'chat' | 'history'
 
+// a prompt whose model context is stored, and the run it starts
+type PromptTurn = { promptId: string; runSeq: number }
+
 // notice for a chat another panel page owns
 const CHAT_OWNED_ELSEWHERE_NOTICE = 'This chat is active in another tab'
 
@@ -516,8 +519,10 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
       return
     }
 
-    this.setState({ aiPromptText: '' })
-    return this.startTurn(prompt)
+    return this.storeContextThenSend(this.getMacroAgentService().exportHistory(), (turn) => {
+      this.setState({ aiPromptText: '' })
+      return this.startTurn(prompt, turn)
+    })
   }
 
   // ask the user to choose an AI setup before anything is sent
@@ -525,30 +530,49 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
     this.addConversation('AI', 'Please choose your AI setup first (see above): the free Ui.Vision AI, or your own AI in the settings.')
   }
 
-  // send PROMPT as the chat's next turn under the agent's current model context
-  startTurn = (prompt: string) => {
-    // keep the model context this prompt is sent under, so an edit of it
-    // resends from that point
-    const promptId = crypto.randomUUID()
-    void savePromptContext(this.state.chatId, promptId, this.getMacroAgentService().exportHistory())
-    this.appendConversationItem({ sender: 'You', message: prompt, promptId })
+  // close the send gate, store CONTEXT as the model context of a new prompt,
+  // then hand that prompt's turn to SEND_TURN; report instead, with the gate
+  // reopened, when the write fails, the chat changes, or Stop runs before the
+  // write finishes, so every sent prompt has a stored context to resend from
+  storeContextThenSend = async (context: AgentHistory, sendTurn: (turn: PromptTurn) => Promise<void>) => {
+    const chatId = this.state.chatId
+    const turn: PromptTurn = { promptId: crypto.randomUUID(), runSeq: ++this.runSeq }
     this.running = true
-    const runSeq = ++this.runSeq
     this.setState({
       processRunning: true,
       statusText: 'Starting'
     })
+    const writeError = await savePromptContext(chatId, turn.promptId, context).then(
+      () => undefined,
+      (error: Error) => error
+    )
+    if (turn.runSeq !== this.runSeq) {
+      message.warning(`The prompt was not sent: chat ${chatId} was left before its model context was stored`)
+    } else if (writeError !== undefined) {
+      this.stop()
+      message.error(`The prompt was not sent: storing its model context in chat ${chatId} failed: ${writeError.message}`)
+    } else if (!this.running) {
+      message.warning(`The prompt was not sent: Stop ran before its model context was stored in chat ${chatId}`)
+    } else {
+      await sendTurn(turn)
+    }
+  }
+
+  // send PROMPT as the chat's next turn TURN under the agent's current model
+  // context, which TURN's promptId holds in storage
+  startTurn = (prompt: string, turn: PromptTurn) => {
+    this.appendConversationItem({ sender: 'You', message: prompt, promptId: turn.promptId })
 
     return this.getMacroAgentService()
       .run(prompt)
       .then(() => {
-        if (runSeq !== this.runSeq) return
+        if (turn.runSeq !== this.runSeq) return
         this.running = false
         this.setState({ processRunning: false, statusText: '' })
         this.recordAgentHistory()
       })
       .catch((error) => {
-        if (runSeq !== this.runSeq) return
+        if (turn.runSeq !== this.runSeq) return
         console.log('error:>> ', error)
         this.running = false
         this.setState({ processRunning: false, statusText: '' })
@@ -563,20 +587,30 @@ class AiChat extends React.Component<AiChatStateProps, AiChatState> {
   editPrompt = async (promptId: string, text: string) => {
     const chatId = this.state.chatId
     const context = await getPromptContext(chatId, promptId)
-    const index = this.state.conversation.findIndex((item) => item.promptId === promptId)
     if (context === undefined) {
       message.error(`No model context is stored for prompt ${promptId} of chat ${chatId}, so the edit cannot resend from that point`)
-    } else if (index === -1) {
-      message.warning('The edited prompt left the chat on screen before it could be resent')
     } else if (this.state.processRunning || this.state.access !== 'owner') {
       message.warning('The edited prompt was not resent: a turn is running, or another tab owns this chat')
     } else if (isFreeTierConsentPending(this.props.config)) {
       this.addConsentNotice()
     } else {
+      await this.storeContextThenSend(context, (turn) => this.resendPrompt(promptId, text, context, turn))
+    }
+  }
+
+  // cut the transcript at sent prompt PROMPT_ID, hand the agent CONTEXT, and
+  // send TEXT as TURN; Clear can empty the transcript while the edit's
+  // context is being stored, so the cut point is found after that write
+  resendPrompt = async (promptId: string, text: string, context: AgentHistory, turn: PromptTurn) => {
+    const index = this.state.conversation.findIndex((item) => item.promptId === promptId)
+    if (index === -1) {
+      this.stop()
+      message.warning('The edited prompt left the chat on screen before it could be resent')
+    } else {
       this.dropPromptContexts(this.state.conversation.slice(index))
       this.getMacroAgentService().importHistory(context)
       this.agentSnapshot = context
-      this.setState((prev) => ({ conversation: prev.conversation.slice(0, index) }), () => void this.startTurn(text))
+      this.setState((prev) => ({ conversation: prev.conversation.slice(0, index) }), () => void this.startTurn(text, turn))
     }
   }
 
