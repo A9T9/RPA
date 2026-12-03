@@ -1,30 +1,9 @@
 import { getStorageManager, StorageTarget } from '@/services/storage'
 import { StandardStorage } from '@/services/storage/std/standard_storage'
-import { fromJSONString, toJSONString, fromJsFileText, toJsFileText } from '@/common/convert_utils'
-import { macroDisplayPath } from '@/common/macro_path'
 import { flatternTree } from '@/common/ts_utils'
 import type { MacroAgentToolResult } from './tools'
-
-// Converts one area's stored content to the text the agent reads and edits,
-// and that text back to the content the area's storage writes
-interface VirtualTextCodec {
-  decode: (content: any) => string
-  encode: (storage: StandardStorage, relativePath: string, text: string) => unknown
-}
-
-// One top-level folder of the agent's virtual file tree. An area without a
-// text codec holds images, which the agent reads as pictures and never writes.
-interface VirtualFileArea {
-  area: string
-  target: StorageTarget
-  description: string
-  textCodec?: VirtualTextCodec
-}
-
-interface VirtualFilePath {
-  row: VirtualFileArea
-  relativePath: string
-}
+import { VIRTUAL_FILE_AREAS, ROOT_PATH_PATTERN, VirtualFileArea, resolveVirtualPath, resolveVirtualFilePath, displayVirtualPath } from './macro_agent_file_areas'
+import type { VirtualTextCodec } from './macro_agent_file_codecs'
 
 // The JSON types a file tool argument takes, keyed by their typeof name
 interface FileToolArgTypes {
@@ -33,62 +12,7 @@ interface FileToolArgTypes {
   boolean: boolean
 }
 
-// A script macro reads as its program file, any other macro as Ui.Vision
-// JSON; both parse back through the converters the macro storage itself uses,
-// and the name's .js suffix picks the format, as it does for the stored file
-const MACRO_TEXT_CODEC: VirtualTextCodec = {
-  decode: (macro) => typeof macro.data.script === 'string'
-    ? toJsFileText({ ...macro, script: macro.data.script })
-    : toJSONString({ ...macro, commands: macro.data.commands }),
-  encode: (storage, relativePath, text) => {
-    const name = storage.getPathLib().basename(relativePath)
-    const macro = /\.js$/i.test(name) ? fromJsFileText(text, name) : fromJSONString(text, name)
-    return { id: storage.filePath(relativePath), name, data: macro.data }
-  }
-}
-
-// CSV and TXT files read as their raw text; both storage strategies write a
-// Blob. The storage and path go unused: a text file's bytes are its content.
-const PLAIN_TEXT_CODEC: VirtualTextCodec = {
-  decode: (text) => text,
-  encode: (_storage, _relativePath, text) => new Blob([text])
-}
-
-// The hard-drive folder names serve both storage strategies, so a path reads
-// the same whichever strategy the user selected
-const VIRTUAL_FILE_AREAS: VirtualFileArea[] = [
-  {
-    area: 'macros',
-    target: StorageTarget.Macro,
-    description: 'macros: a name ending in .js is a JS script macro (its program), any other a Ui.Vision JSON command table',
-    textCodec: MACRO_TEXT_CODEC
-  },
-  {
-    area: 'datasources',
-    target: StorageTarget.CSV,
-    description: '.csv and .txt files that macros read through uiv.csv.* and uiv.text.*',
-    textCodec: PLAIN_TEXT_CODEC
-  },
-  {
-    area: 'images',
-    target: StorageTarget.Vision,
-    description: '.png images the visual finders match (read only here; save_element_image writes them)'
-  },
-  {
-    area: 'screenshots',
-    target: StorageTarget.Screenshot,
-    description: '.png screenshots macros saved (read only)'
-  }
-]
-
-const VIRTUAL_PATH_PATTERN = /^[/\\]*([^/\\]+)(?:[/\\]+(.*))?$/s
-const ROOT_PATH_PATTERN = /^[/\\]*$/
-const PARENT_SEGMENT_PATTERN = /(^|[/\\])\.\.([/\\]|$)/
 const DATA_URL_PATTERN = /^data:[^;,]*;base64,(.*)$/s
-
-// The area folders as one list, e.g. "/macros, /datasources", for tool
-// descriptions and error messages
-export const VIRTUAL_FILE_AREA_LIST = VIRTUAL_FILE_AREAS.map(row => `/${row.area}`).join(', ')
 
 /**
  * Reads an optional tool call argument, refusing a value of another JSON type.
@@ -110,49 +34,6 @@ function requireArg<K extends keyof FileToolArgTypes> (args: Record<string, unkn
     throw new Error(`argument ${key} is missing: expected a ${type}`)
   }
   return value
-}
-
-/**
- * Splits a virtual path, e.g. "/datasources/data/users.csv", into its area row
- * and the path inside that area's storage ("/" for the area itself).
- */
-function resolveVirtualPath (virtualPath: string): VirtualFilePath {
-  const match = VIRTUAL_PATH_PATTERN.exec(virtualPath)
-  if (match === null) {
-    throw new Error(`'${virtualPath}' names no area: start the path with one of ${VIRTUAL_FILE_AREA_LIST}`)
-  }
-  if (PARENT_SEGMENT_PATTERN.test(virtualPath)) {
-    throw new Error(`'${virtualPath}' holds a '..' segment: a path stays inside its area`)
-  }
-
-  const row = VIRTUAL_FILE_AREAS.find(candidate => candidate.area === match[1])
-  if (row === undefined) {
-    throw new Error(`'${match[1]}' in '${virtualPath}' is no area: start the path with one of ${VIRTUAL_FILE_AREA_LIST}`)
-  }
-
-  // Normalize Windows separators and drop trailing slashes, so one file has
-  // one relative path whichever separator the model typed
-  const inside = match[2] === undefined ? '' : match[2].replace(/\\/g, '/').replace(/\/+$/, '')
-  return { row, relativePath: '/' + inside }
-}
-
-/**
- * Resolves a virtual path that names a file, rejecting an area by itself.
- */
-function resolveVirtualFilePath (virtualPath: string): VirtualFilePath {
-  const resolved = resolveVirtualPath(virtualPath)
-  if (resolved.relativePath === '/') {
-    throw new Error(`'${virtualPath}' names the /${resolved.row.area} area, not a file inside it: list_files shows its files`)
-  }
-  return resolved
-}
-
-/**
- * Renders a storage path back as the virtual path the agent uses; non-macro
- * areas hold no .json files, so the macro display rule leaves their names intact.
- */
-function displayVirtualPath (row: VirtualFileArea, relativePath: string): string {
-  return `/${row.area}/${macroDisplayPath(relativePath)}`
 }
 
 /**
