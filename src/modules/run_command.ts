@@ -70,7 +70,7 @@ import { getMacroMonitor } from '@/services/player/monitor/macro_monitor'
 import { MacroInspector } from '@/services/player/monitor/types'
 import { parseProxyUrl, setProxy } from '@/services/proxy'
 import { ProxyScheme } from '@/services/proxy/types'
-import { getStorageManager } from '@/services/storage'
+import { getStorageManager, StorageTarget } from '@/services/storage'
 import { visionLocate, visionPrompt } from '@/services/ai/vision_prompt/service'
 import { AIProviderConfig, getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { getXFile } from '@/services/xmodules/xfile'
@@ -2253,8 +2253,8 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
       if (/\.png$/i.test(target)) {
         const wantedStore = (command as any).uivStore
         const pngStores = [
-          { id: 'screenshots', storage: ssStorage, refresh: () => act.listScreenshots() },
-          { id: 'vision', storage: getStorageManager().getVisionStorage(), refresh: () => act.listVisions() }
+          { id: 'screenshots', storage: ssStorage, storageTarget: StorageTarget.Screenshot },
+          { id: 'vision', storage: getStorageManager().getVisionStorage(), storageTarget: StorageTarget.Vision }
         ].filter((s) => !wantedStore || s.id === wantedStore)
 
         const findStore = async () => {
@@ -2270,7 +2270,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
           return hit.storage.read(target, 'ArrayBuffer').then((buffer) => {
             return saveToDownloads(new Blob([new Uint8Array(buffer as ArrayBuffer)], { type: 'image/png' }), target).then(() => {
               if (deleteAfterExport) {
-                hit.storage.remove(target).then(() => store.dispatch(hit.refresh()))
+                hit.storage.remove(target).then(() => store.dispatch(act.listStorageTargetFiles(hit.storageTarget)))
               }
 
               return result

@@ -6,7 +6,7 @@ import { CaptureScreenshotService } from '@/common/capture_screenshot'
 import clipboard from '@/common/clipboard'
 import { parseFromCSV, stringifyToCSV } from '@/common/csv'
 import { isCVTypeForDesktop } from '@/common/cv_utils'
-import { getStorageManager, StorageStrategyType } from '@/services/storage'
+import { getStorageManager, StorageStrategyType, StorageTarget } from '@/services/storage'
 import csIpc from '@/common/ipc/ipc_cs'
 import { getPlayer, Player } from '@/common/player'
 import { milliSecondsToStringInSecond, safeUpdateIn, currentDesktopOs, isMac as isMacOS, isWindows as isWindowsOS, isLinux as isLinuxOS } from '@/common/ts_utils'
@@ -5019,9 +5019,9 @@ async function textWriteRaw (name, text) {
 // Screenshots is probed first, so a collision keeps resolving the way it
 // always did for callers that never knew Vision existed.
 const FILE_STORES = [
-  { id: 'csv', ext: /\.(csv|txt)$/i, defaultExt: '.txt', label: 'the CSV/TXT tab', get: () => getStorageManager().getCSVStorage(), refresh: () => act.listCSV() },
-  { id: 'screenshots', ext: /\.png$/i, defaultExt: '.png', label: 'the Screenshots tab', get: () => getStorageManager().getScreenshotStorage(), refresh: () => act.listScreenshots() },
-  { id: 'vision', ext: /\.png$/i, defaultExt: '.png', label: 'the Vision tab', get: () => getStorageManager().getVisionStorage(), refresh: () => act.listVisions() }
+  { id: 'csv', ext: /\.(csv|txt)$/i, defaultExt: '.txt', label: 'the CSV/TXT tab', get: () => getStorageManager().getCSVStorage(), storageTarget: StorageTarget.CSV },
+  { id: 'screenshots', ext: /\.png$/i, defaultExt: '.png', label: 'the Screenshots tab', get: () => getStorageManager().getScreenshotStorage(), storageTarget: StorageTarget.Screenshot },
+  { id: 'vision', ext: /\.png$/i, defaultExt: '.png', label: 'the Vision tab', get: () => getStorageManager().getVisionStorage(), storageTarget: StorageTarget.Vision }
 ]
 
 const STORE_IDS = FILE_STORES.map(s => s.id)
@@ -7564,7 +7564,7 @@ async function dispatchBridgeInner (op, args) {
       // and returns: a script that deletes a file and asks for it on the next
       // line must not still find it
       await fileStore.get().remove(fileName)
-      store.dispatch(fileStore.refresh())
+      store.dispatch(act.listStorageTargetFiles(fileStore.storageTarget))
       return asValue(fileName)
     }
 
