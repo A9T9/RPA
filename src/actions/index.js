@@ -17,7 +17,7 @@ import { CLASSIC_PREINSTALL, JS_PREINSTALL, PREINSTALL_CLASSIC_ROOT_FOLDER, PREI
 import { WELCOME_SCRIPT, STAR_SCRIPT, CAT_SCRIPT } from '../config/preinstall_js_scripts'
 import Ext from '../common/web_extension'
 import { getMacroExtraKeyValueData } from '../services/kv_data/macro_extra_data'
-import { getBreakpoints, getBreakpointsByMacroId, getCurrentMacroId, getErrorCommandIndices, getWarningCommandIndices, getMacrosExtra, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
+import { getBreakpoints, getBreakpointsByMacroId, getCurrentMacroId, getErrorCommandIndices, getWarningCommandIndices, getMacrosExtra, getMacroExtraByMacroId, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
 import { prompt } from '../components/prompt'
 import { isValidCmd } from '../common/command'
 import { getMacroCallStack } from '../services/player/call_stack/call_stack'
@@ -59,7 +59,7 @@ const saveMacroExtra = (id) => ({ dispatch, getState }) => {
   }
 
   const macroId = id || getCurrentMacroId(state)
-  const updated = state.editor.macrosExtra[macroId] || {}
+  const updated = getMacroExtraByMacroId(state.editor.macrosExtra, macroId)
 
   return getMacroExtraKeyValueData().update(macroId, (data) => {
     return {
@@ -1581,7 +1581,7 @@ export function updateUI (data) {
 export function addBreakpoint (macroId, commandIndex) {
   return (dispatch, getState) => {
     const state      = getState()
-    const extra      = state.editor.macrosExtra[macroId] || {}
+    const extra      = getMacroExtraByMacroId(state.editor.macrosExtra, macroId)
     const indices    = extra.breakpointIndices || []
     const newIndices = indices.indexOf(commandIndex) === -1 ? [...indices, commandIndex] : indices
 
@@ -1594,7 +1594,7 @@ export function addBreakpoint (macroId, commandIndex) {
 export function removeBreakpoint (macroId, commandIndex) {
   return (dispatch, getState) => {
     const state      = getState()
-    const extra      = state.editor.macrosExtra[macroId] || {}
+    const extra      = getMacroExtraByMacroId(state.editor.macrosExtra, macroId)
     const indices    = extra.breakpointIndices || []
     const newIndices = indices.filter(index => index !== commandIndex)
 

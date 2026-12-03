@@ -1,6 +1,6 @@
 import { StorageTarget } from '@/services/storage'
 import { StandardStorage } from '@/services/storage/std/standard_storage'
-import { MacroExtraData } from '@/services/kv_data/macro_extra_data'
+import { getMacroExtraByMacroId } from '@/recomputed'
 import { macroDisplayPath } from '@/common/macro_path'
 import { store } from '@/redux'
 import * as act from '@/actions'
@@ -44,8 +44,7 @@ export function formatCommandIndices (indices: number[] | undefined): string {
 // open editor at once. A play status the macro tree reset reads as null.
 const MACRO_FILE_EXTRA: VirtualFileExtra = {
   describe: (id) => {
-    const record: Partial<MacroExtraData> | undefined = store.getState().editor.macrosExtra[id]
-    const extra: Partial<MacroExtraData> = record === undefined ? {} : record
+    const extra = getMacroExtraByMacroId(store.getState().editor.macrosExtra, id)
     return [
       `last run: ${extra.status === undefined || extra.status === null ? 'none recorded' : extra.status}`,
       `breakpoints: ${formatCommandIndices(extra.breakpointIndices)}`,

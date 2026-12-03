@@ -24,16 +24,12 @@ export const getBreakpoints = createSelector(
     getCurrentMacroId
   ],
   (macrosExtra: Record<string, FolderExtraData | MacroExtraData>, macroId: string) => {
-    const extra = macrosExtra[macroId] || {}
-    return (extra as any).breakpointIndices || []
+    return getMacroExtraByMacroId(macrosExtra, macroId).breakpointIndices || []
   }
 )
 
 export function getBreakpointsByMacroId (state: State, macroId: string) {
-  const macrosExtra = state.editor.macrosExtra
-  const extra       = macrosExtra[macroId] || {}
-
-  return (extra as any).breakpointIndices || []
+  return getMacroExtraByMacroId(state.editor.macrosExtra, macroId).breakpointIndices || []
 }
 
 export const getDoneCommandIndices = createSelector(
@@ -42,8 +38,7 @@ export const getDoneCommandIndices = createSelector(
     getCurrentMacroId
   ],
   (macrosExtra: Record<string, FolderExtraData | MacroExtraData>, macroId: string) => {
-    const extra = macrosExtra[macroId] || {}
-    return (extra as any).doneCommandIndices || []
+    return getMacroExtraByMacroId(macrosExtra, macroId).doneCommandIndices || []
   }
 )
 
@@ -53,8 +48,7 @@ export const getWarningCommandIndices = createSelector(
     getCurrentMacroId
   ],
   (macrosExtra: Record<string, FolderExtraData | MacroExtraData>, macroId: string) => {
-    const extra = macrosExtra[macroId] || {}
-    return (extra as any).warningCommandIndices || []
+    return getMacroExtraByMacroId(macrosExtra, macroId).warningCommandIndices || []
   }
 )
 
@@ -64,8 +58,7 @@ export const getErrorCommandIndices = createSelector(
     getCurrentMacroId
   ],
   (macrosExtra: Record<string, FolderExtraData | MacroExtraData>, macroId: string) => {
-    const extra = macrosExtra[macroId] || {}
-    return (extra as any).errorCommandIndices || []
+    return getMacroExtraByMacroId(macrosExtra, macroId).errorCommandIndices || []
   }
 )
 
@@ -249,6 +242,15 @@ export const getMacrosExtra = createSelector(
   }
 )
 
+/**
+ * Returns the record the editor's macrosExtra map keeps beside a macro or
+ * folder id, or an empty record when the map stores none for it.
+ */
+export function getMacroExtraByMacroId (macrosExtra: State['editor']['macrosExtra'], macroId: string): Partial<MacroExtraData> {
+  const record: FolderExtraData | MacroExtraData | undefined = macrosExtra[macroId]
+  return record === undefined ? {} : record
+}
+
 export const getMacroFileNodeData = createSelector(
   [
     getMacroFolderStructure,
@@ -260,7 +262,7 @@ export const getMacroFileNodeData = createSelector(
     const getClassName = (data: Without<EntryNode, 'children'>): string => {
       const klasses: string[] = []
       const id     = data.fullPath
-      const status = macrosExtra[id] && macrosExtra[id].status
+      const status = getMacroExtraByMacroId(macrosExtra, id).status
 
       klasses.push(
         (() => {
@@ -292,10 +294,10 @@ export const getMacroFileNodeData = createSelector(
     }
     const getFolded = (data: Without<EntryNode, 'children'>): boolean => {
       const id    = data.fullPath
-      const extra = macrosExtra[id]
+      const folded = getMacroExtraByMacroId(macrosExtra, id).folded
 
-      if (extra && typeof (extra as any).folded === 'boolean') {
-        return (extra as any).folded
+      if (typeof folded === 'boolean') {
+        return folded
       }
 
       if (!data.isDirectory) {
