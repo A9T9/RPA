@@ -47,7 +47,7 @@ import { FocusArea } from '@/reducers/state'
 import { getLicenseService } from '@/services/license'
 import { Feature } from '@/services/license/types'
 import { getStorageManager } from '@/services/storage'
-import { CommandItem } from './command_item'
+import { CommandItem, commandRowClassName } from './command_item'
 import { waitForRenderComplete } from '@/common/utils';
 
 const newCommand = {
@@ -276,41 +276,6 @@ class MacroTable extends React.Component {
         visible: false
       }
     })
-  }  
-
-  commandClassName = (record, index) => {
-    const { editing, player, breakpointIndices, doneCommandIndices, errorCommandIndices, warningCommandIndices } = this.props
-    const { nextCommandIndex } = player
-    const { commands }  = editing
-    const classNames    = []
-
-    if (breakpointIndices.indexOf(index) !== -1) {
-      classNames.push('breakpoint-command')
-    }
-
-    if (record.cmd === 'comment' || record.cmd === '') {
-      classNames.push('comment-command')
-    }
-
-    if (!this.props.canUseKeyboardShortcuts) {
-      classNames.push('blur')
-    }
-
-    if (index === nextCommandIndex) {
-      classNames.push('running-command')
-    } else if (warningCommandIndices.indexOf(index) !== -1) {
-      classNames.push('warning-command')
-    } else if (errorCommandIndices.indexOf(index) !== -1) {
-      classNames.push('error-command')
-    } else if (doneCommandIndices.indexOf(index) !== -1) {
-      classNames.push('done-command')
-    }
-
-    if (index === editing.meta.selectedIndex) {
-      classNames.push('selected-command')
-    }
-
-    return classNames.join(' ')
   }
 
   needVirtualList = () => {
@@ -350,7 +315,7 @@ class MacroTable extends React.Component {
           index={item.realIndex + 1}
           command={item}
           style={{ height: itemHeight + 'px' }}
-          className={`command-row real-command ` + this.commandClassName(item, item.realIndex)}
+          className={`command-row real-command ` + commandRowClassName(this.props, item, item.realIndex)}
           attributes={{ 'data-index': '' + item.realIndex }}
           editable={editable}
           onClick={(e, command) => this.onClickCommand(e, command)}
@@ -964,7 +929,7 @@ class MacroTable extends React.Component {
             rowHeight={ITEM_HEIGHT}
             rowCount={dataSource.length}
             rowGetter={({ index }) => dataSource[index] || { key: index }}
-            rowClassName ={({index}) => (index === -1 || index >= dataSource.length  ) ? '' : `command-row real-command ` + this.commandClassName(dataSource[index], index)}
+            rowClassName ={({index}) => (index === -1 || index >= dataSource.length  ) ? '' : `command-row real-command ` + commandRowClassName(this.props, dataSource[index], index)}
             rowRenderer={({ key, index, style }) => {
               const item = dataSource[index]              
               return (
@@ -975,7 +940,7 @@ class MacroTable extends React.Component {
                   style={{ ...style, height: itemHeight + 'px',  }}
                   columnWidths={columnWidths}
                   tableWidth={tableWidth}
-                  className={`command-row real-command ` + this.commandClassName(item, item.realIndex)}
+                  className={`command-row real-command ` + commandRowClassName(this.props, item, item.realIndex)}
                   attributes={{ 'data-index': '' + item.realIndex }}
                   editable={editable}
                   onClick={(e, command) => this.onClickCommand(e, command)}
@@ -1034,7 +999,7 @@ class MacroTable extends React.Component {
       onRowClick: (record, index, e) => {
         this.props.selectCommand(index)
       },
-      rowClassName: this.commandClassName
+      rowClassName: (record, index) => commandRowClassName(this.props, record, index)
     }
 
     return <Table {...tableConfig} />
