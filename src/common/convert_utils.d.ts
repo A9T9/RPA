@@ -5,6 +5,7 @@ export type MacroCommand = {
   target?:  string;
   value?:   string;
   targetOptions?: string[];
+  description?: string;
 }
 
 export type Macro = {

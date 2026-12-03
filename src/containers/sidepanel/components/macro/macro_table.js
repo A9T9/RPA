@@ -98,6 +98,7 @@ class MacroTable extends React.Component {
       cmd: .4,
       target: .3,
       value: .3,
+      cmdMaxFixed: 170,
       // opsFixed: 80
     }
   }
@@ -289,7 +290,6 @@ class MacroTable extends React.Component {
   virtualCommmandList = ({ virtual, itemHeight }) => {
     let { commands }  = this.props.editing
     commands = (commands || []).filter(res => res.cmd && res.cmd.length > 0);
-    const editable      = this.isPlayerStopped() && getLicenseService().canPerform(Feature.Edit)
     const renderItem    = (item, i) => {
       if (item.header) {
         return (
@@ -317,11 +317,8 @@ class MacroTable extends React.Component {
           style={{ height: itemHeight + 'px' }}
           className={`command-row real-command ` + commandRowClassName(this.props, item, item.realIndex)}
           attributes={{ 'data-index': '' + item.realIndex }}
-          editable={editable}
           onClick={(e, command) => this.onClickCommand(e, command)}
           onContextMenu={(e, command) => this.onContextMenu(e, command.realIndex)}
-          onToggleComment={(e, command) => { this.props.toggleComment(command.realIndex); e.stopPropagation() }}
-          onDuplicate={(e, command) => { this.props.duplicateCommand(command.realIndex); e.stopPropagation() }}
           onMouseEnterTarget={this.onMouseEnterTarget}
           onMouseLeaveTarget={this.onMouseLeaveTarget}
           onMoveCommand={this.onMoveCommand}
@@ -908,7 +905,6 @@ class MacroTable extends React.Component {
   renderVirtualTable (dataSource) {
     let { commands }  = this.props.editing
     commands = (commands || []).filter(res => res.cmd && res.cmd.length > 0);
-    const editable      = this.isPlayerStopped() && getLicenseService().canPerform(Feature.Edit)
 
     const  { columnWidths, tableWidth, headerWidthPatchFactor, tableHeight } = this.state;
     let itemHeight = ITEM_HEIGHT;
@@ -942,11 +938,8 @@ class MacroTable extends React.Component {
                   tableWidth={tableWidth}
                   className={`command-row real-command ` + commandRowClassName(this.props, item, item.realIndex)}
                   attributes={{ 'data-index': '' + item.realIndex }}
-                  editable={editable}
                   onClick={(e, command) => this.onClickCommand(e, command)}
                   onContextMenu={(e, command) => this.onContextMenu(e, command.realIndex)}
-                  onToggleComment={(e, command) => { this.props.toggleComment(command.realIndex); e.stopPropagation() }}
-                  onDuplicate={(e, command) => { this.props.duplicateCommand(command.realIndex); e.stopPropagation() }}
                   onMouseEnterTarget={this.onMouseEnterTarget}
                   onMouseLeaveTarget={this.onMouseLeaveTarget}
                   onMoveCommand={this.onMoveCommand}

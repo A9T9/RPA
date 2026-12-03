@@ -40,8 +40,7 @@ import "react-virtualized/styles.css";
 
 import { SelectInput } from '../../components/select_input'
 import ScriptView from '../sidepanel/components/macro/script_view'
-import { CommandItem } from './command_item'
-import { commandRowClassName } from '../sidepanel/components/macro/command_item'
+import { CommandItem, CommandOperationsColumn, commandRowClassName } from '../sidepanel/components/macro/command_item'
 import { getStorageManager } from '../../services/storage'
 import inspector from '../../common/inspector'
 import { Player } from '../../common/player'
@@ -1362,17 +1361,22 @@ class DashboardEditor extends React.Component {
                   tableWidth={tableWidth}
                   className={`command-row real-command ` + commandRowClassName(this.props, item, item.realIndex)}
                   attributes={{ 'data-index': '' + item.realIndex }}
-                  editable={editable}
                   onClick={(e, command) => this.onClickCommand(e, command)}
                   onContextMenu={(e, command) => this.onContextMenu(e, command.realIndex)}
-                  onToggleComment={(e, command) => { this.props.toggleComment(command.realIndex); e.stopPropagation() }}
-                  onDuplicate={(e, command) => { this.props.duplicateCommand(command.realIndex); e.stopPropagation() }}
                   onMouseEnterTarget={this.onMouseEnterTarget}
                   onMouseLeaveTarget={this.onMouseLeaveTarget}
                   onMoveCommand={this.onMoveCommand}
                   onDragStart={this.onStartDraggingCommand}
                   onDragEnd={this.onEndDraggingCommand}
-                />
+                >
+                  <CommandOperationsColumn
+                    command={item}
+                    editable={editable}
+                    minWidth={columnWidths.opsFixed}
+                    onToggleComment={(e, command) => { this.props.toggleComment(command.realIndex); e.stopPropagation() }}
+                    onDuplicate={(e, command) => { this.props.duplicateCommand(command.realIndex); e.stopPropagation() }}
+                  />
+                </CommandItem>
               )
             }}
           >
