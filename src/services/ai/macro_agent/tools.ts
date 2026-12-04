@@ -438,7 +438,7 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
   },
   {
     name: 'list_files',
-    description: `List the extension's virtual files. Without "path" it lists the areas (${VIRTUAL_FILE_AREA_LIST}) and what each holds; with an area or folder path it lists every folder and file below it, with sizes. These files live in the extension's own storage (browser or hard-drive mode, whichever the user selected). There is no shell: list_files, read_file, stat_file, write_file, edit_file, rename_file and set_file_meta are the whole file system.`,
+    description: `List the extension's virtual files. Without "path" it lists the areas (${VIRTUAL_FILE_AREA_LIST}) and what each holds; with an area or folder path it lists every folder and file below it, with sizes. These files live in the extension's own storage (browser or hard-drive mode, whichever the user selected). There is no shell: list_files, read_file, stat_file, write_file, Edit, rename_file and set_file_meta are the whole file system.`,
     parameters: {
       type: 'object',
       properties: {
@@ -453,11 +453,11 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'The file path, starting with its area.' },
+        file_path: { type: 'string', description: 'The file path, starting with its area.' },
         offset: { type: 'number', description: 'Optional. First line to return, counting from 1.' },
         limit: { type: 'number', description: 'Optional. Number of lines to return.' }
       },
-      required: ['path']
+      required: ['file_path']
     }
   },
   {
@@ -466,47 +466,47 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'The file path, starting with its area.' },
+        file_path: { type: 'string', description: 'The file path, starting with its area.' },
         content: { type: 'string', description: 'The complete new file content, with real newlines and quotes, no JSON escaping.' }
       },
-      required: ['path', 'content']
+      required: ['file_path', 'content']
     }
   },
   {
-    name: 'edit_file',
+    name: 'Edit',
     description: 'Replace an exact span of text in a text file in place. old_string must occur exactly once, so quote enough surrounding text to make it unique, unless replace_all is true. Copy old_string from read_file output without the line-number prefix. Works on the same files as write_file; when the editor holds the edited macro it reloads.',
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'The file path, starting with its area.' },
+        file_path: { type: 'string', description: 'The file path, starting with its area.' },
         old_string: { type: 'string', description: 'The exact text to replace.' },
         new_string: { type: 'string', description: 'The text to put in its place.' },
         replace_all: { type: 'boolean', description: 'Optional. True replaces every occurrence of old_string.' }
       },
-      required: ['path', 'old_string', 'new_string']
+      required: ['file_path', 'old_string', 'new_string']
     }
   },
   {
     name: 'rename_file',
-    description: `Rename a virtual file, or move it to another folder of the same area, e.g. "/macros/AI Generated/login.js" to "/macros/Login/sign_in.js". Works in every area (${VIRTUAL_FILE_AREA_LIST}). new_path must be free and keep the format the old name selects, so a JS script macro keeps its .js suffix. Missing folders are created. When the editor holds the renamed macro it reopens it under the new name. Macros that name a renamed image, datasource or macro keep the old name; update them with edit_file.`,
+    description: `Rename a virtual file, or move it to another folder of the same area, e.g. "/macros/AI Generated/login.js" to "/macros/Login/sign_in.js". Works in every area (${VIRTUAL_FILE_AREA_LIST}). new_path must be free and keep the format the old name selects, so a JS script macro keeps its .js suffix. Missing folders are created. When the editor holds the renamed macro it reopens it under the new name. Macros that name a renamed image, datasource or macro keep the old name; update them with Edit.`,
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'The current file path, starting with its area.' },
+        file_path: { type: 'string', description: 'The current file path, starting with its area.' },
         new_path: { type: 'string', description: 'The new file path, in the same area.' }
       },
-      required: ['path', 'new_path']
+      required: ['file_path', 'new_path']
     }
   },
   {
     name: 'stat_file',
-    description: `Show one virtual file's metadata in any area (${VIRTUAL_FILE_AREA_LIST}): its format, size in bytes, last modified time and description (set_file_meta sets it), and for a macro its last run result, its breakpoints, and the 0-based command indices its last run marked done, failed or warned. The file description is separate from the Description a Ui.Vision JSON macro keeps per command in its Commands array, which edit_file changes.`,
+    description: `Show one virtual file's metadata in any area (${VIRTUAL_FILE_AREA_LIST}): its format, size in bytes, last modified time and description (set_file_meta sets it), and for a macro its last run result, its breakpoints, and the 0-based command indices its last run marked done, failed or warned. The file description is separate from the Description a Ui.Vision JSON macro keeps per command in its Commands array, which Edit changes.`,
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'The file path, starting with its area.' }
+        file_path: { type: 'string', description: 'The file path, starting with its area.' }
       },
-      required: ['path']
+      required: ['file_path']
     }
   },
   {
@@ -515,11 +515,11 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'The file path, starting with its area.' },
+        file_path: { type: 'string', description: 'The file path, starting with its area.' },
         description: { type: 'string', description: 'The new file description; "" removes it.' },
         breakpoints: { type: 'array', items: { type: 'number' }, description: 'Macros only: the complete new breakpoint list, e.g. [0, 4]; [] clears them. The editor shows the change at once.' }
       },
-      required: ['path']
+      required: ['file_path']
     }
   }
 ]
@@ -1807,7 +1807,7 @@ export class MacroAgentTools {
           return await readVirtualFile(args || {})
         case 'write_file':
           return await this.followFileChange(args || {}, writeVirtualFile)
-        case 'edit_file':
+        case 'Edit':
           return await this.followFileChange(args || {}, editVirtualFile)
         case 'rename_file':
           return await this.followFileChange(args || {}, renameVirtualFile)

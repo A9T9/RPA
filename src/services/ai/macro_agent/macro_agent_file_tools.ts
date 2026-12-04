@@ -61,7 +61,7 @@ function requireIndexList (args: Record<string, unknown>, key: string): number[]
  */
 function requireTextCodec (row: VirtualFileArea, shownPath: string): VirtualTextCodec {
   if (row.textCodec === undefined) {
-    throw new Error(`${shownPath} is an image: write_file and edit_file change text files only (save_element_image saves images)`)
+    throw new Error(`${shownPath} is an image: write_file and Edit change text files only (save_element_image saves images)`)
   }
   return row.textCodec
 }
@@ -187,7 +187,7 @@ export async function listVirtualFiles (args: Record<string, unknown>): Promise<
  * file as a picture.
  */
 export async function readVirtualFile (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
-  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'file_path', 'string'))
   const storage = getStorageManager().getStorageForTarget(row.target)
   const shownPath = displayVirtualPath(row, relativePath)
 
@@ -207,7 +207,7 @@ export async function readVirtualFile (args: Record<string, unknown>): Promise<M
  */
 export async function writeVirtualFile (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
   const content = requireArg(args, 'content', 'string')
-  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'file_path', 'string'))
   const shownPath = displayVirtualPath(row, relativePath)
   const codec = requireTextCodec(row, shownPath)
 
@@ -220,7 +220,7 @@ export async function writeVirtualFile (args: Record<string, unknown>): Promise<
  * every occurrence when replace_all is true.
  */
 export async function editVirtualFile (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
-  const virtualPath = requireArg(args, 'path', 'string')
+  const virtualPath = requireArg(args, 'file_path', 'string')
   const oldString = requireArg(args, 'old_string', 'string')
   const newString = requireArg(args, 'new_string', 'string')
   const replaceAll = optionalArg(args, 'replace_all', 'boolean') === true
@@ -258,7 +258,7 @@ export async function editVirtualFile (args: Record<string, unknown>): Promise<M
  * stored format.
  */
 export async function renameVirtualFile (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
-  const source = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const source = resolveVirtualFilePath(requireArg(args, 'file_path', 'string'))
   const destination = resolveVirtualFilePath(requireArg(args, 'new_path', 'string'))
   const shownSource = displayVirtualPath(source.row, source.relativePath)
   const shownDestination = displayVirtualPath(destination.row, destination.relativePath)
@@ -323,7 +323,7 @@ async function storeFileDescription (row: VirtualFileArea, storage: StandardStor
  * the extra record its area keeps beside it.
  */
 export async function statVirtualFile (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
-  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'file_path', 'string'))
   const storage = getStorageManager().getStorageForTarget(row.target)
   const shownPath = displayVirtualPath(row, relativePath)
   await requireExistingFile(storage, relativePath, shownPath)
@@ -348,7 +348,7 @@ export async function statVirtualFile (args: Record<string, unknown>): Promise<M
  * refused breakpoint list leaves the description unchanged.
  */
 export async function setVirtualFileMeta (args: Record<string, unknown>): Promise<MacroAgentToolResult> {
-  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const { row, relativePath } = resolveVirtualFilePath(requireArg(args, 'file_path', 'string'))
   const shownPath = displayVirtualPath(row, relativePath)
   const description = optionalArg(args, 'description', 'string')
   const breakpoints = args.breakpoints === undefined ? undefined : requireIndexList(args, 'breakpoints')
@@ -366,12 +366,12 @@ export async function setVirtualFileMeta (args: Record<string, unknown>): Promis
 }
 
 /**
- * Names the area and storage ids a file tool call changes: the file the path
+ * Names the area and storage ids a file tool call changes: the file the file_path
  * argument names, and the file new_path names when the call renames it. The
  * macro ids are the ids the editor records for the macro it holds.
  */
 export function virtualFileChange (args: Record<string, unknown>): VirtualFileChange {
-  const source = resolveVirtualFilePath(requireArg(args, 'path', 'string'))
+  const source = resolveVirtualFilePath(requireArg(args, 'file_path', 'string'))
   const newPath = optionalArg(args, 'new_path', 'string')
   const destination = newPath === undefined ? source : resolveVirtualFilePath(newPath)
   const storage = getStorageManager().getStorageForTarget(source.row.target)
