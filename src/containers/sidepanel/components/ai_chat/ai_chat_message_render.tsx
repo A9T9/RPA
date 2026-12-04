@@ -1,10 +1,13 @@
 import React from 'react'
 
-import { Button, Input, Tooltip } from 'antd'
+import { Button, Input, Tooltip, message } from 'antd'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-// deep-path import keeps webpack from bundling the whole icon set
+// deep-path imports keep webpack from bundling the whole icon set
+import { faCopy } from '@fortawesome/free-solid-svg-icons/faCopy'
 import { faPen } from '@fortawesome/free-solid-svg-icons/faPen'
 
+import clipboard from '@/common/clipboard'
+import { MarkdownView } from '@/components/markdown_view'
 import { openSettings } from '@/ext/common/tab'
 import { isXModuleOcrAvailable } from '@/modules/ocr'
 import { ConversationImage, ConversationItem, Sender } from './ai_conversation'
@@ -26,21 +29,12 @@ interface AiChatPromptTextProps {
   onEditPrompt: EditPrompt
 }
 
-// Minimal inline markdown for AI answers — just **bold** and `code`, the two
-// forms the model actually uses in chat. Output is React nodes (no HTML
-// injection); real newlines are preserved by white-space: pre-wrap in the scss.
-export const renderInlineMarkdown = (text: string): React.ReactNode => {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>
-    }
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      return <code key={i}>{part.slice(1, -1)}</code>
-    }
-    return part
-  })
+interface AiChatCopyButtonProps {
+  markdown: string
 }
+
+// the copy control's tooltip and accessible name
+const COPY_AS_MARKDOWN_LABEL = 'Copy as markdown'
 
 // On-screen size for an inline vision image. Crops arrive in raw device
 // pixels, so a toolbar icon is ~30px — too small to judge — while a button
@@ -140,12 +134,39 @@ const AiChatPromptText = ({ promptId, message, onEditPrompt }: AiChatPromptTextP
   )
 }
 
-// an entry's text: an AI answer as inline markdown, a sent prompt with its
-// edit control while prompts are editable, any other entry as logged
+// An AI answer's copy control: puts the answer's stored text, its raw
+// markdown, on the clipboard and reports the outcome. It mutates no chat, so
+// read-only tabs show it too.
+const AiChatCopyButton = ({ markdown }: AiChatCopyButtonProps) => (
+  <Tooltip title={COPY_AS_MARKDOWN_LABEL}>
+    <Button
+      className="response-copy-button"
+      type="text"
+      size="small"
+      aria-label={COPY_AS_MARKDOWN_LABEL}
+      onClick={() => {
+        void clipboard.set(markdown).then(
+          () => message.success('Copied as markdown'),
+          (e: unknown) => message.error(`Copy as markdown failed: ${String(e)}`)
+        )
+      }}
+    >
+      <FontAwesomeIcon icon={faCopy} />
+    </Button>
+  </Tooltip>
+)
+
+// an entry's text: an AI answer as markdown with its copy control, a sent
+// prompt with its edit control while prompts are editable, any other entry as logged
 const renderMessageText = (item: ConversationItem, onEditPrompt: EditPrompt | undefined): React.ReactNode => {
   let text: React.ReactNode
   if (item.sender === 'AI') {
-    text = renderInlineMarkdown(item.message)
+    text = (
+      <>
+        <MarkdownView text={item.message} />
+        <AiChatCopyButton markdown={item.message} />
+      </>
+    )
   } else if (item.promptId !== undefined && onEditPrompt !== undefined) {
     text = <AiChatPromptText promptId={item.promptId} message={item.message} onEditPrompt={onEditPrompt} />
   } else {

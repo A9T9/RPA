@@ -18,7 +18,7 @@
     .ai-conversation-item {
       padding: 1px 5px;
       font-size: 15px;
-      // AI answers contain real newlines (numbered steps etc.) — keep them
+      // prompts and logged entries contain real newlines — keep them
       white-space: pre-wrap;
       overflow-wrap: break-word;
 
@@ -50,8 +50,10 @@
         font-weight: bold;
       }
 
-      // edit control after a sent prompt, and the inline editor it opens
-      .prompt-edit-button {
+      // edit control after a sent prompt, copy control after an AI answer,
+      // and the prompt's inline editor
+      .prompt-edit-button,
+      .response-copy-button {
         margin-left: 4px;
         color: inherit;
         opacity: 0.6;

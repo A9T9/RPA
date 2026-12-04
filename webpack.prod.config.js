@@ -147,6 +147,10 @@ module.exports = {
   resolve: {
     extensions: ['.tsx', '.ts', '.js', '.json'],
     alias: {
+      // resolve remend as a directory through its `module` field: its exports
+      // map declares only an `import` condition, and the commonjs transform
+      // above turns every import into a `require` that condition never meets
+      'remend$': path.join(__dirname, 'node_modules', 'remend'),
       '@': path.join(__dirname, 'src'),
       '$': __dirname,
       '@macro-agent-prompt': macroAgentPromptPath
