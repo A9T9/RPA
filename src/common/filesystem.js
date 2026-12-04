@@ -145,11 +145,21 @@ const fs = (function () {
         return new Promise((resolve, reject) => {
           directoryEntry.getFile(fileName, { create: true }, (fileEntry) => {
             fileEntry.createWriter(fileWriter => {
-              fileWriter.onwriteend = () => resolve(fileEntry.toURL())
               fileWriter.onerror    = reject
 
+              // write() lands at position 0 and keeps every byte past the
+              // blob, so an existing longer file is cut to the blob's size;
+              // the cut fires onwriteend again, which then resolves
+              fileWriter.onwriteend = () => {
+                if (fileWriter.length > blob.size) {
+                  fileWriter.truncate(blob.size)
+                } else {
+                  resolve(fileEntry.toURL())
+                }
+              }
+
               fileWriter.write(blob)
-            })
+            }, reject)
           }, reject)
         })
       })
