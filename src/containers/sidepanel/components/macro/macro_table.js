@@ -28,26 +28,21 @@ import csIpc from '@/common/ipc/ipc_cs'
 import log from '@/common/log'
 import { Player } from '@/common/player'
 import storage from '@/common/storage'
-import { isMac } from '@/common/ts_utils'
+import { primaryModifier } from '@/common/ts_utils'
 import config from '@/config'
 import { getActiveTabId, showPanelWindow } from '@/ext/common/tab'
 import {
   editorCommandCount,
   editorSelectedCommand,
   editorSelectedCommandIndex,
-  getBreakpoints,
   getCurrentMacroId,
-  getDoneCommandIndices,
-  getErrorCommandIndices,
-  getShouldIgnoreTargetOptions,
-  getWarningCommandIndices,
-  isFocusOnCommandTable
+  getShouldIgnoreTargetOptions
 } from '@/recomputed'
 import { FocusArea } from '@/reducers/state'
 import { getLicenseService } from '@/services/license'
 import { Feature } from '@/services/license/types'
 import { getStorageManager } from '@/services/storage'
-import { CommandItem } from './command_item'
+import { CommandItem, commandRowClassName, commandTableStatusProps } from './command_item'
 import { waitForRenderComplete } from '@/common/utils';
 
 const newCommand = {
@@ -98,6 +93,7 @@ class MacroTable extends React.Component {
       cmd: .4,
       target: .3,
       value: .3,
+      cmdMaxFixed: 170,
       // opsFixed: 80
     }
   }
@@ -112,7 +108,7 @@ class MacroTable extends React.Component {
     }
 
     const code = keycode(e.keyCode)
-    const isValidCtrlKeyPressed = isMac() ? e.metaKey : e.ctrlKey
+    const isValidCtrlKeyPressed = e[primaryModifier().eventFlag]
     const noModifierKeyPressed  = !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
     if (isValidCtrlKeyPressed) {
@@ -276,41 +272,6 @@ class MacroTable extends React.Component {
         visible: false
       }
     })
-  }  
-
-  commandClassName = (record, index) => {
-    const { editing, player, breakpointIndices, doneCommandIndices, errorCommandIndices, warningCommandIndices } = this.props
-    const { nextCommandIndex } = player
-    const { commands }  = editing
-    const classNames    = []
-
-    if (breakpointIndices.indexOf(index) !== -1) {
-      classNames.push('breakpoint-command')
-    }
-
-    if (record.cmd === 'comment' || record.cmd === '') {
-      classNames.push('comment-command')
-    }
-
-    if (!this.props.canUseKeyboardShortcuts) {
-      classNames.push('blur')
-    }
-
-    if (index === nextCommandIndex) {
-      classNames.push('running-command')
-    } else if (warningCommandIndices.indexOf(index) !== -1) {
-      classNames.push('warning-command')
-    } else if (errorCommandIndices.indexOf(index) !== -1) {
-      classNames.push('error-command')
-    } else if (doneCommandIndices.indexOf(index) !== -1) {
-      classNames.push('done-command')
-    }
-
-    if (index === editing.meta.selectedIndex) {
-      classNames.push('selected-command')
-    }
-
-    return classNames.join(' ')
   }
 
   needVirtualList = () => {
@@ -324,7 +285,6 @@ class MacroTable extends React.Component {
   virtualCommmandList = ({ virtual, itemHeight }) => {
     let { commands }  = this.props.editing
     commands = (commands || []).filter(res => res.cmd && res.cmd.length > 0);
-    const editable      = this.isPlayerStopped() && getLicenseService().canPerform(Feature.Edit)
     const renderItem    = (item, i) => {
       if (item.header) {
         return (
@@ -350,13 +310,10 @@ class MacroTable extends React.Component {
           index={item.realIndex + 1}
           command={item}
           style={{ height: itemHeight + 'px' }}
-          className={`command-row real-command ` + this.commandClassName(item, item.realIndex)}
+          className={`command-row real-command ` + commandRowClassName(this.props, item, item.realIndex)}
           attributes={{ 'data-index': '' + item.realIndex }}
-          editable={editable}
           onClick={(e, command) => this.onClickCommand(e, command)}
           onContextMenu={(e, command) => this.onContextMenu(e, command.realIndex)}
-          onToggleComment={(e, command) => { this.props.toggleComment(command.realIndex); e.stopPropagation() }}
-          onDuplicate={(e, command) => { this.props.duplicateCommand(command.realIndex); e.stopPropagation() }}
           onMouseEnterTarget={this.onMouseEnterTarget}
           onMouseLeaveTarget={this.onMouseLeaveTarget}
           onMoveCommand={this.onMoveCommand}
@@ -852,7 +809,7 @@ class MacroTable extends React.Component {
       }
     }
 
-    const ctrlKey = isMac() ? '⌘' : 'CTRL-'
+    const ctrlKey = primaryModifier().label
 
     return (
       <div style={style} id="context_menu">
@@ -943,7 +900,6 @@ class MacroTable extends React.Component {
   renderVirtualTable (dataSource) {
     let { commands }  = this.props.editing
     commands = (commands || []).filter(res => res.cmd && res.cmd.length > 0);
-    const editable      = this.isPlayerStopped() && getLicenseService().canPerform(Feature.Edit)
 
     const  { columnWidths, tableWidth, headerWidthPatchFactor, tableHeight } = this.state;
     let itemHeight = ITEM_HEIGHT;
@@ -964,7 +920,7 @@ class MacroTable extends React.Component {
             rowHeight={ITEM_HEIGHT}
             rowCount={dataSource.length}
             rowGetter={({ index }) => dataSource[index] || { key: index }}
-            rowClassName ={({index}) => (index === -1 || index >= dataSource.length  ) ? '' : `command-row real-command ` + this.commandClassName(dataSource[index], index)}
+            rowClassName ={({index}) => (index === -1 || index >= dataSource.length  ) ? '' : `command-row real-command ` + commandRowClassName(this.props, dataSource[index], index)}
             rowRenderer={({ key, index, style }) => {
               const item = dataSource[index]              
               return (
@@ -975,13 +931,10 @@ class MacroTable extends React.Component {
                   style={{ ...style, height: itemHeight + 'px',  }}
                   columnWidths={columnWidths}
                   tableWidth={tableWidth}
-                  className={`command-row real-command ` + this.commandClassName(item, item.realIndex)}
+                  className={`command-row real-command ` + commandRowClassName(this.props, item, item.realIndex)}
                   attributes={{ 'data-index': '' + item.realIndex }}
-                  editable={editable}
                   onClick={(e, command) => this.onClickCommand(e, command)}
                   onContextMenu={(e, command) => this.onContextMenu(e, command.realIndex)}
-                  onToggleComment={(e, command) => { this.props.toggleComment(command.realIndex); e.stopPropagation() }}
-                  onDuplicate={(e, command) => { this.props.duplicateCommand(command.realIndex); e.stopPropagation() }}
                   onMouseEnterTarget={this.onMouseEnterTarget}
                   onMouseLeaveTarget={this.onMouseLeaveTarget}
                   onMoveCommand={this.onMoveCommand}
@@ -1034,7 +987,7 @@ class MacroTable extends React.Component {
       onRowClick: (record, index, e) => {
         this.props.selectCommand(index)
       },
-      rowClassName: this.commandClassName
+      rowClassName: (record, index) => commandRowClassName(this.props, record, index)
     }
 
     return <Table {...tableConfig} />
@@ -1071,13 +1024,9 @@ export default connect(
     selectedCommand: editorSelectedCommand(state),
     selectedCommandIndex: editorSelectedCommandIndex(state),
     commandCount: editorCommandCount(state),
-    breakpointIndices: getBreakpoints(state),
-    doneCommandIndices: getDoneCommandIndices(state),
-    errorCommandIndices: getErrorCommandIndices(state),
-    warningCommandIndices: getWarningCommandIndices(state),
+    ...commandTableStatusProps(state),
     macroId: getCurrentMacroId(state),
-    shouldIgnoreTargetOptions: getShouldIgnoreTargetOptions(state),
-    canUseKeyboardShortcuts: isFocusOnCommandTable(state)
+    shouldIgnoreTargetOptions: getShouldIgnoreTargetOptions(state)
   }),
   dispatch => bindActionCreators({...actions, ...simpleActions}, dispatch)
 )(MacroTable)

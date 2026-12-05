@@ -1,7 +1,8 @@
 import EventEmitter from 'eventemitter3'
 import debounce = require('lodash.debounce')
 import { ReadFileType as RFT } from '@/common/filesystem'
-import { withFileExtension, validateStandardName } from '@/common/utils'
+import { validateStandardName } from '@/common/utils'
+import { withFileExtension } from '@/common/ts_utils'
 import { uniqueName } from '@/common/ts_utils'
 
 export type ReadFileType = RFT

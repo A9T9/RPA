@@ -41,6 +41,10 @@ export interface XModule2API {
   ocrLanguageList: () => Promise<string[]>;
   runProcess: (params: { fileName: string; arguments?: string; waitForExit?: boolean }) => Promise<RunProcessResult>;
   searchRelative: (params: any) => Promise<any>;
+
+  // Lists the host's displays in platform-native units: physical px on
+  // Windows, points on macOS.
+  getDisplayList: () => Promise<any[]>;
   reconnect: () => Promise<XModule2API>;
 }
 
@@ -49,11 +53,6 @@ export type HostConnectDiagnosis = { title: string; detail: string }
 // An Error that carries the browser's raw connectNative reason and its
 // diagnosis, so UI can show advice instead of the bare message.
 export type HostConnectError = Error & { connectError?: string; diagnosis?: HostConnectDiagnosis }
-
-export function currentOsKey (): 'win' | 'mac' | 'linux' {
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
-  return /windows/i.test(ua) ? 'win' : /mac/i.test(ua) ? 'mac' : 'linux'
-}
 
 // The diagnosis attached to an error by the connect path, or null when the
 // error is something else (rootDir missing, folder not writable ...).
@@ -146,6 +145,7 @@ export function getXModule2API (): XModule2API {
     ocrLanguageList: () => invoke('ocr_language_list'),
     runProcess: (params) => invoke('run_process', params),
     searchRelative: (params) => invoke('search_relative', params),
+    getDisplayList: () => invoke('get_display_list'),
     reconnect: () => {
       host.disconnect()
       host = new XModule2Host()

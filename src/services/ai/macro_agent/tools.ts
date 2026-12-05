@@ -6,12 +6,13 @@ import { fromJSONString, toJSONString } from '@/common/convert_utils'
 import { isFirefox } from '@/common/dom_utils'
 import { getPlayer, Player } from '@/common/player'
 import { delayMs, setIn } from '@/common/utils'
+import { osLocalOcrEngineName } from '@/services/ocr'
 import { updateState } from '@/ext/common/global_state'
 import { getPlayTab } from '@/ext/common/tab'
 import { isWebTab, pickBridgeTab } from '@/common/tab_utils'
 import Ext from '@/common/web_extension'
 import { store } from '@/redux'
-import { getStorageManager } from '@/services/storage'
+import { getStorageManager, StorageTarget } from '@/services/storage'
 import { showDesktopLastInputMark, flashDesktopBorder } from '@/services/desktop_border'
 import { ensureDesktopApp, getDesktopAppClient, macroRunTarget } from '@/services/desktop_app'
 import { getNativeXYAPI } from '@/services/xy'
@@ -23,7 +24,12 @@ import { isXModuleOcrAvailable } from '@/modules/ocr'
 // engine since 10.0.151; green/pink requests hard-fail with E347).
 import { searchImageInExtensionRouted as searchImageInExtension } from '@/services/vision2/router'
 import ComputerUse from '../computer_use/computer_use'
+import { Point } from '@/common/types'
+import { scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
+import { desktopCaptureClickOrigin, desktopCaptureClickScale, desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from '../computer_use/model'
+import { VIRTUAL_FILE_AREA_LIST } from './macro_agent_file_areas'
+import { listVirtualFiles, readVirtualFile, writeVirtualFile, editVirtualFile, renameVirtualFile, statVirtualFile, setVirtualFileMeta, virtualFileChange, VirtualFileChange } from './macro_agent_file_tools'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
 // to the provider-specific format (Anthropic tools / OpenAI function tools)
@@ -33,6 +39,43 @@ export interface MacroAgentToolResult {
   text: string
   base64Image?: string
   isError?: boolean
+}
+
+// The follow-up each area's panel needs after a file tool changes one of its
+// files. Macro storage events reload the macro tree themselves, so a macro
+// change moves only the editor holding it; the other panels list their files
+// only when asked.
+const FILE_CHANGE_FOLLOW_UPS: Record<StorageTarget, (change: VirtualFileChange) => Promise<unknown>> = {
+  [StorageTarget.Macro]: followMacroChange,
+  [StorageTarget.CSV]: listChangedArea,
+  [StorageTarget.Screenshot]: listChangedArea,
+  [StorageTarget.Vision]: listChangedArea
+}
+
+/**
+ * Refreshes the panel list of the resource storage area holding a changed file.
+ */
+function listChangedArea (change: VirtualFileChange): Promise<unknown> {
+  return store.dispatch(act.listStorageTargetFiles(change.storageTarget))
+}
+
+/**
+ * Reloads the editor from a changed macro's file when it holds that macro, so
+ * the editor, get_macro and run_macro read the new text under its current
+ * name; in file mode a renamed macro's play status leaves its old id, as the
+ * macro tree's own rename does. Ids compare case-insensitively, as the
+ * editor's own stale-macro check does.
+ */
+async function followMacroChange (change: VirtualFileChange): Promise<void> {
+  const editing = store.getState().editor.editing
+  const src = editing.meta && editing.meta.src
+  const editorId = src && typeof src.id === 'string' ? src.id.toLowerCase() : undefined
+  await (change.fromId !== change.toId && getStorageManager().isXFileMode()
+    ? store.dispatch(act.updateMacroExtra(change.fromId, { status: null }))
+    : Promise.resolve())
+  await (editorId === change.fromId.toLowerCase()
+    ? store.dispatch(act.editTestCase(change.toId))
+    : Promise.resolve())
 }
 
 // True when the editor holds a preinstalled demo macro the user has not
@@ -391,6 +434,92 @@ export const MACRO_AGENT_TOOLS: Array<{ name: string; description: string; param
         name: { type: 'string', description: 'Base name for the image file, e.g. "login_button" (letters, digits, underscore)' }
       },
       required: ['x', 'y', 'width', 'height', 'name']
+    }
+  },
+  {
+    name: 'list_files',
+    description: `List the extension's virtual files. Without "path" it lists the areas (${VIRTUAL_FILE_AREA_LIST}) and what each holds; with an area or folder path it lists every folder and file below it, with sizes. These files live in the extension's own storage (browser or hard-drive mode, whichever the user selected). There is no shell: list_files, read_file, stat_file, write_file, Edit, rename_file and set_file_meta are the whole file system.`,
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Optional. An area or a folder inside it, e.g. "/macros/AI Generated".' }
+      },
+      required: []
+    }
+  },
+  {
+    name: 'read_file',
+    description: 'Read one virtual file, e.g. "/macros/AI Generated/login.js" or "/datasources/users.csv", whether or not the editor holds it. Text comes back with a line number and a tab before each line; those numbers are not part of the file. A JS script macro reads as its program, any other macro as Ui.Vision JSON. A .png in /images or /screenshots comes back as the picture. Use offset and limit to read part of a long file.',
+    parameters: {
+      type: 'object',
+      properties: {
+        file_path: { type: 'string', description: 'The file path, starting with its area.' },
+        offset: { type: 'number', description: 'Optional. First line to return, counting from 1.' },
+        limit: { type: 'number', description: 'Optional. Number of lines to return.' }
+      },
+      required: ['file_path']
+    }
+  },
+  {
+    name: 'write_file',
+    description: 'Create a text file or replace its whole content: a macro in /macros (a name ending in .js is a JS script macro, so write its program; any other name takes Ui.Vision JSON) or a .csv or .txt file in /datasources. Missing folders are created. This changes the named file in place, with no AI Generated copy as set_macro makes, so read_file an existing file first. When the editor holds that macro it reloads with the new content. Images are not written here (save_element_image saves them).',
+    parameters: {
+      type: 'object',
+      properties: {
+        file_path: { type: 'string', description: 'The file path, starting with its area.' },
+        content: { type: 'string', description: 'The complete new file content, with real newlines and quotes, no JSON escaping.' }
+      },
+      required: ['file_path', 'content']
+    }
+  },
+  {
+    name: 'Edit',
+    description: 'Replace an exact span of text in a text file in place. old_string must occur exactly once, so quote enough surrounding text to make it unique, unless replace_all is true. Copy old_string from read_file output without the line-number prefix. Works on the same files as write_file; when the editor holds the edited macro it reloads.',
+    parameters: {
+      type: 'object',
+      properties: {
+        file_path: { type: 'string', description: 'The file path, starting with its area.' },
+        old_string: { type: 'string', description: 'The exact text to replace.' },
+        new_string: { type: 'string', description: 'The text to put in its place.' },
+        replace_all: { type: 'boolean', description: 'Optional. True replaces every occurrence of old_string.' }
+      },
+      required: ['file_path', 'old_string', 'new_string']
+    }
+  },
+  {
+    name: 'rename_file',
+    description: `Rename a virtual file, or move it to another folder of the same area, e.g. "/macros/AI Generated/login.js" to "/macros/Login/sign_in.js". Works in every area (${VIRTUAL_FILE_AREA_LIST}). new_path must be free and keep the format the old name selects, so a JS script macro keeps its .js suffix. Missing folders are created. When the editor holds the renamed macro it reopens it under the new name. Macros that name a renamed image, datasource or macro keep the old name; update them with Edit.`,
+    parameters: {
+      type: 'object',
+      properties: {
+        file_path: { type: 'string', description: 'The current file path, starting with its area.' },
+        new_path: { type: 'string', description: 'The new file path, in the same area.' }
+      },
+      required: ['file_path', 'new_path']
+    }
+  },
+  {
+    name: 'stat_file',
+    description: `Show one virtual file's metadata in any area (${VIRTUAL_FILE_AREA_LIST}): its format, size in bytes, last modified time and description (set_file_meta sets it), and for a macro its last run result, its breakpoints, and the 0-based command indices its last run marked done, failed or warned. The file description is separate from the Description a Ui.Vision JSON macro keeps per command in its Commands array, which Edit changes.`,
+    parameters: {
+      type: 'object',
+      properties: {
+        file_path: { type: 'string', description: 'The file path, starting with its area.' }
+      },
+      required: ['file_path']
+    }
+  },
+  {
+    name: 'set_file_meta',
+    description: 'Change a virtual file\'s writable metadata; pass description, breakpoints, or both. description: a short text describing any file in any area, which the file lists show and stat_file reads; it follows the file through renames and leaves with it on delete. breakpoints: a macro\'s 0-based indices into its Commands array where playback pauses. Size, modified time and run results are read only; rename_file changes a name or folder.',
+    parameters: {
+      type: 'object',
+      properties: {
+        file_path: { type: 'string', description: 'The file path, starting with its area.' },
+        description: { type: 'string', description: 'The new file description; "" removes it.' },
+        breakpoints: { type: 'array', items: { type: 'number' }, description: 'Macros only: the complete new breakpoint list, e.g. [0, 4]; [] clears them. The editor shows the change at once.' }
+      },
+      required: ['file_path']
     }
   }
 ]
@@ -1290,6 +1419,8 @@ export interface LoggedImage {
 }
 
 export interface MacroAgentToolsParams {
+  // the optional 4th argument carries a vision image a tool just created, so
+  // the chat can show the crop and not just its file name
   logMessage: (
     message: string,
     userOrAi?: ComputerUseMessageType,
@@ -1670,6 +1801,20 @@ export class MacroAgentTools {
           return await this.saveElementImage(args)
         case 'save_relative_image':
           return await this.saveRelativeImage(args)
+        case 'list_files':
+          return await listVirtualFiles(args || {})
+        case 'read_file':
+          return await readVirtualFile(args || {})
+        case 'write_file':
+          return await this.followFileChange(args || {}, writeVirtualFile)
+        case 'Edit':
+          return await this.followFileChange(args || {}, editVirtualFile)
+        case 'rename_file':
+          return await this.followFileChange(args || {}, renameVirtualFile)
+        case 'stat_file':
+          return await statVirtualFile(args || {})
+        case 'set_file_meta':
+          return await setVirtualFileMeta(args || {})
         default:
           return { text: `Unknown tool: ${name}`, isError: true }
       }
@@ -1684,6 +1829,18 @@ export class MacroAgentTools {
 
   private getEditing() {
     return store.getState().editor.editing
+  }
+
+  // A file tool that changes a file brings the panel showing its area up to
+  // date afterwards, through the area's FILE_CHANGE_FOLLOW_UPS row
+  private followFileChange = async (
+    args: Record<string, unknown>,
+    fileTool: (args: Record<string, unknown>) => Promise<MacroAgentToolResult>
+  ): Promise<MacroAgentToolResult> => {
+    const result = await fileTool(args)
+    const change = virtualFileChange(args)
+    await FILE_CHANGE_FOLLOW_UPS[change.storageTarget](change)
+    return result
   }
 
   // The logs store keeps only the last 500 entries (ADD_LOGS slices), so
@@ -2450,9 +2607,18 @@ export class MacroAgentTools {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { text: `Error: ${tool}: x and y must be numbers (pixels of the last screenshot).`, isError: true }
     const raw = this.toRawRect({ x, y, w: 1, h: 1 })
     const desktop = !!this.lastShot.desktop
-    const scale = this.captureScale(desktop, this.lastShot.width) || 1
-    const px = Math.round(raw.x / scale)
-    const py = Math.round(raw.y / scale)
+    let clickPoint: Point
+    if (desktop) {
+      // the desktop converter adds the captured display's origin; round once
+      // the origin is in
+      const screenPoint = await desktopCaptureToClickPoint(this.lastShot.width, raw)
+      clickPoint = { x: Math.round(screenPoint.x), y: Math.round(screenPoint.y) }
+    } else {
+      // tab points are viewport CSS px: divide by the tab's devicePixelRatio
+      clickPoint = unscaleCoord(raw, this.captureScale(false, this.lastShot.width) || 1)
+    }
+    const px = clickPoint.x
+    const py = clickPoint.y
     const where = desktop ? `screen point ${px},${py} (logical px)` : `viewport point ${px},${py} (CSS px)`
     // the run log names the CALLER, not just the tool: "mcp:click_at completed"
     // next to "Executing: uiv.desktop.mouse.click" tells a tool call from a uiv
@@ -2475,7 +2641,7 @@ export class MacroAgentTools {
       const head = m ? text.slice(0, m.index) : text
       const tail = m ? m[1] : ''
       const settleMs = Number.isFinite(Number(args.settle)) && args.settle !== undefined && args.settle !== null ? Math.max(0, Math.round(Number(args.settle))) : 1000
-      const chord = args.chord ? JSON.stringify(String(args.chord)) : `(uiv.getVar('!OS') === 'mac' ? 'Meta+V' : 'Control+V')`
+      const chord = args.chord ? JSON.stringify(String(args.chord)) : 'uiv.__pasteChord()'
       return `${head ? `uiv.clipboard.write(${JSON.stringify(head)}); uiv.sleep(${settleMs}); ` : ''}${clickCmd} uiv.sleep(300);${head ? ` uiv.desktop.keyboard.press(${chord});` : ''}${tail ? ` uiv.sleep(150); uiv.desktop.keyboard.type(${JSON.stringify(tail)});` : ''}`
     }
     const script = viaClipboard
@@ -2614,7 +2780,7 @@ export class MacroAgentTools {
       const strip = new Jimp({ width: totalW, height: H, color: 0x202020ff })
       let x = 0
       imgs.forEach((im) => { strip.composite(im, x, 0); x += im.bitmap.width + GAP })
-      const processed: any = await this.screenshotter.processImage(await strip.getBuffer('image/png'))
+      const processed = await scaleForVision(VISION_PIXEL_BUDGET, await strip.getBuffer('image/png'))
       const names = ['_run_last-2', '_run_last-1', '_run_last'].slice(-frames.length)
       const captions = frames.map((fr, i) => `${i + 1} (${names[i]}.png, ${fr.scope}): ${fr.label || fr.tag}`).join(' | ')
       return {
@@ -2664,16 +2830,20 @@ export class MacroAgentTools {
       // "× 1.25" line), so the click lands right while a marker drawn from
       // the raw numbers sits at 1/1.25 (Windows 125%) or 1/2 (Mac Retina) of
       // the true position: arrows floated above-left of every icon they had
-      // in fact hit. Derive the scale from the capture itself — physical
-      // width over the display's logical width — rather than from the
-      // panel's devicePixelRatio, which describes whichever monitor the
-      // panel happens to sit on, not the one that was captured.
-      const screenScale = window.screen && window.screen.width ? W / window.screen.width : window.devicePixelRatio || 1
+      // in fact hit. Derive the scale as click_at converts its points
+      // (captureScale), so a marker lands where its click did.
+      const screenScale = this.captureScale(true, W)
       // Browser-tier points are viewport CSS px; the tab capture scales by the
       // page's devicePixelRatio — the TAB's, measured in it (page zoom counts),
       // the panel's only when the tab could not be asked.
       const dpr = tabDpr || window.devicePixelRatio || 1
       const toRaw = (v: number) => Math.round(v * (desktop ? screenScale : dpr))
+
+      // desktop trail points are global screen points: subtract the captured
+      // display's origin from a position before scaling it into the capture
+      const origin = await this.captureOrigin(desktop)
+      const toRawX = (x: number) => toRaw(x - origin.x)
+      const toRawY = (y: number) => toRaw(y - origin.y)
 
       // ---- OCR layer FIRST, so click arrows stay on top of the word boxes.
       // Desktop-scope OCR matches share the CLICK coordinate space: the
@@ -2684,8 +2854,7 @@ export class MacroAgentTools {
       // capture pixels" assumption here predated that normalization and drew
       // every OCR box at 1/scale of its true position (boxes floating
       // up-left of the words on any scaled display). Browser-scope OCR is
-      // viewport CSS px like browser clicks.
-      const ocrToRaw = (v: number) => Math.round(v * (desktop ? screenScale : dpr))
+      // viewport CSS px like browser clicks, so OCR boxes scale through toRaw.
       // for the engine hint below: searches that ran on the weak Javascript
       // OCR while the XModule reader sat installed get called out per search
       const xmoduleOcr = ocrEntries.length ? await isXModuleOcrAvailable().catch(() => false) : false
@@ -2706,15 +2875,15 @@ export class MacroAgentTools {
         const ocrMatchLines: string[] = []
         for (const m of entry.matches || []) {
           ocrNumber++
-          const rx = ocrToRaw(m.rect.left)
-          const ry = ocrToRaw(m.rect.top)
-          const rw = Math.max(4, ocrToRaw(m.rect.width))
-          const rh = Math.max(4, ocrToRaw(m.rect.height))
+          const rx = toRawX(m.rect.left)
+          const ry = toRawY(m.rect.top)
+          const rw = Math.max(4, toRaw(m.rect.width))
+          const rh = Math.max(4, toRaw(m.rect.height))
           // white-backed red box, same contrast trick as the arrows
           this.drawRectOutline(image, rx - 2, ry - 2, rw + 4, rh + 4, 0xffffffff)
           this.drawRectOutline(image, rx, ry, rw, rh, 0xff2020ff)
           this.drawNumberLabel(image, rx, Math.max(0, ry - 20), ocrNumber)
-          if (!firstOcrPt) firstOcrPt = { x: ocrToRaw(m.x), y: ocrToRaw(m.y) }
+          if (!firstOcrPt) firstOcrPt = { x: toRawX(m.x), y: toRawY(m.y) }
           // the legend line the number on the picture resolves to — exact
           // coordinates in the macro's own space, so the model acts on the
           // legend and never estimates pixels off the picture
@@ -2754,14 +2923,13 @@ export class MacroAgentTools {
         // did this search run on the weaker cross-platform engine?
         // Explicitly asked, or defaulted to it (browser scope only — desktop
         // reads auto-upgrade to the OS reader when no engine is requested)
-        const osLocalOcrName = /mac/i.test(window.navigator.userAgent) ? 'builtin_mac' : 'builtin_win'
         const configuredBuiltin = Number((store.getState().config as any).ocrEngine) === 98 || !(store.getState().config as any).ocrEngine
         const ranOnBuiltin =
           /^(98|javascript|builtin)$/i.test(String(entry.engine || '')) ||
           (!entry.engine && configuredBuiltin && entry.scope !== 'desktop')
         const engineHint =
           ranOnBuiltin && xmoduleOcr
-            ? ` This search ran on the weaker cross-platform reader ('builtin') while the OS reader is INSTALLED — add {engine: '${osLocalOcrName}'} to the call; that is the default to write whenever the XModule is present, not an escalation.`
+            ? ` This search ran on the weaker cross-platform reader ('builtin') while the OS reader is INSTALLED — add {engine: '${osLocalOcrEngineName()}'} to the call; that is the default to write whenever the XModule is present, not an escalation.`
             : ''
         const wordCount = (entry.words || []).length
         const readingsText = readings.length
@@ -2784,14 +2952,14 @@ export class MacroAgentTools {
       let areaCount = 0
       for (const entry of imageEntries) {
         if (!entry.area) continue
-        this.drawRectOutline(image, toRaw(entry.area.left) - 2, toRaw(entry.area.top) - 2, toRaw(entry.area.width) + 4, toRaw(entry.area.height) + 4, 0xffffffff)
-        this.drawRectOutline(image, toRaw(entry.area.left), toRaw(entry.area.top), toRaw(entry.area.width), toRaw(entry.area.height), BLUE)
+        this.drawRectOutline(image, toRawX(entry.area.left) - 2, toRawY(entry.area.top) - 2, toRaw(entry.area.width) + 4, toRaw(entry.area.height) + 4, 0xffffffff)
+        this.drawRectOutline(image, toRawX(entry.area.left), toRawY(entry.area.top), toRaw(entry.area.width), toRaw(entry.area.height), BLUE)
         areaCount++
       }
       for (const entry of ocrEntries) {
         if (!entry.area) continue
-        this.drawRectOutline(image, ocrToRaw(entry.area.left) - 2, ocrToRaw(entry.area.top) - 2, ocrToRaw(entry.area.width) + 4, ocrToRaw(entry.area.height) + 4, 0xffffffff)
-        this.drawRectOutline(image, ocrToRaw(entry.area.left), ocrToRaw(entry.area.top), ocrToRaw(entry.area.width), ocrToRaw(entry.area.height), BLUE)
+        this.drawRectOutline(image, toRawX(entry.area.left) - 2, toRawY(entry.area.top) - 2, toRaw(entry.area.width) + 4, toRaw(entry.area.height) + 4, 0xffffffff)
+        this.drawRectOutline(image, toRawX(entry.area.left), toRawY(entry.area.top), toRaw(entry.area.width), toRaw(entry.area.height), BLUE)
         areaCount++
       }
 
@@ -2803,10 +2971,10 @@ export class MacroAgentTools {
       let offsetCount = 0
       for (const d of derivedPts) {
         if (d.kind !== 'offset') continue
-        const ax = toRaw(d.ax)
-        const ay = toRaw(d.ay)
-        const lx = toRaw(d.x)
-        const ly = toRaw(d.y)
+        const ax = toRawX(d.ax)
+        const ay = toRawY(d.ay)
+        const lx = toRawX(d.x)
+        const ly = toRawY(d.y)
         this.drawLine(image, ax, ay, lx, ly, 2, 0xffffffff)
         this.drawLine(image, ax, ay, lx, ly, 1, GREEN)
         // small filled anchor dot, ring on the landing point
@@ -2837,8 +3005,8 @@ export class MacroAgentTools {
         for (const m of reading) {
           const best = m === bestMatch
           const color = best ? 0xff2020ff : AMBER
-          const rx = toRaw(m.rect.left)
-          const ry = toRaw(m.rect.top)
+          const rx = toRawX(m.rect.left)
+          const ry = toRawY(m.rect.top)
           const rw = Math.max(4, toRaw(m.rect.width))
           const rh = Math.max(4, toRaw(m.rect.height))
           this.drawRectOutline(image, rx - 2, ry - 2, rw + 4, rh + 4, 0xffffffff)
@@ -2846,15 +3014,15 @@ export class MacroAgentTools {
           if (matches.length > 1) this.drawNumberLabel(image, rx, Math.max(0, ry - 20), reading.indexOf(m) + 1, color)
           if (best && matches.length > 1) this.captionAt(image, rx + 20, Math.max(0, ry - 16), 'BEST', 2, 0xff2020ff)
           this.captionAt(image, rx, ry + rh + 2, (m.score || 0).toFixed(2), 1, best ? 0xb01010ff : 0x8a5a00ff)
-          if (!firstImgPt) firstImgPt = { x: toRaw(m.x), y: toRaw(m.y) }
+          if (!firstImgPt) firstImgPt = { x: toRawX(m.x), y: toRawY(m.y) }
           imgMatchLines.push(`#${reading.indexOf(m) + 1}${best ? ' BEST' : ''} at ${Math.round(m.x)},${Math.round(m.y)} (box ${Math.round(m.rect.left)},${Math.round(m.rect.top)} ${Math.round(m.rect.width)}x${Math.round(m.rect.height)}, score ${(m.score || 0).toFixed(2)})`)
         }
         for (const c of entry.candidates || []) {
-          const rx = toRaw(c.rect.left)
-          const ry = toRaw(c.rect.top)
+          const rx = toRawX(c.rect.left)
+          const ry = toRawY(c.rect.top)
           this.drawRectOutline(image, rx, ry, Math.max(4, toRaw(c.rect.width)), Math.max(4, toRaw(c.rect.height)), 0x808080ff)
           this.captionAt(image, rx, ry + Math.max(4, toRaw(c.rect.height)) + 2, (c.score || 0).toFixed(2), 1, 0x555555ff)
-          if (!firstImgPt) firstImgPt = { x: toRaw(c.x), y: toRaw(c.y) }
+          if (!firstImgPt) firstImgPt = { x: toRawX(c.x), y: toRawY(c.y) }
         }
         const n = (entry.matches || []).length
         const nc = (entry.candidates || []).length
@@ -2873,8 +3041,8 @@ export class MacroAgentTools {
       let aiCount = 0
       for (const d of derivedPts) {
         if (d.kind !== 'ai') continue
-        const px = toRaw(d.x)
-        const py = toRaw(d.y)
+        const px = toRawX(d.x)
+        const py = toRawY(d.y)
         this.drawRectOutline(image, px - 12, py - 12, 24, 24, 0xffffffff)
         this.drawRectOutline(image, px - 10, py - 10, 20, 20, PURPLE)
         this.captionAt(image, px + 14, py - 8, 'AI', 2, PURPLE)
@@ -2897,11 +3065,11 @@ export class MacroAgentTools {
         }
         if (path.length < 2 || !/\.up$/.test(path[path.length - 1].label)) continue
         for (let k = 1; k < path.length; k++) {
-          this.drawLine(image, toRaw(path[k - 1].x), toRaw(path[k - 1].y), toRaw(path[k].x), toRaw(path[k].y), 2, 0xffffffff)
-          this.drawLine(image, toRaw(path[k - 1].x), toRaw(path[k - 1].y), toRaw(path[k].x), toRaw(path[k].y), 1, BLUE)
+          this.drawLine(image, toRawX(path[k - 1].x), toRawY(path[k - 1].y), toRawX(path[k].x), toRawY(path[k].y), 2, 0xffffffff)
+          this.drawLine(image, toRawX(path[k - 1].x), toRawY(path[k - 1].y), toRawX(path[k].x), toRawY(path[k].y), 1, BLUE)
         }
-        this.drawRectOutline(image, toRaw(path[0].x) - 6, toRaw(path[0].y) - 6, 12, 12, BLUE)
-        this.blendRect(image, toRaw(path[path.length - 1].x) - 4, toRaw(path[path.length - 1].y) - 4, 9, 9, 40, 100, 220, 1)
+        this.drawRectOutline(image, toRawX(path[0].x) - 6, toRawY(path[0].y) - 6, 12, 12, BLUE)
+        this.blendRect(image, toRawX(path[path.length - 1].x) - 4, toRawY(path[path.length - 1].y) - 4, 9, 9, 40, 100, 220, 1)
         dragCount++
       }
 
@@ -2913,8 +3081,8 @@ export class MacroAgentTools {
       let drawn = 0
       let lastPt: { x: number; y: number } | null = null
       for (const p of arrowPts) {
-        const px = toRaw(p.x)
-        const py = toRaw(p.y)
+        const px = toRawX(p.x)
+        const py = toRawY(p.y)
         if (px < 0 || py < 0 || px >= W || py >= H) continue
         this.drawClickArrow(image, px, py)
         lastPt = { x: px, y: py }
@@ -2927,7 +3095,7 @@ export class MacroAgentTools {
       const insetPt = lastPt || firstImgPt || firstOcrPt
       if (insetPt) await this.addClickInset(image, insetPt.x, insetPt.y)
 
-      const processed: any = await this.screenshotter.processImage(await image.getBuffer('image/png'))
+      const processed = await scaleForVision(VISION_PIXEL_BUDGET, await image.getBuffer('image/png'))
       const f = processed.scaleFactor || 1
       const firstShown = points.length - arrowPts.length
       const where = arrowPts
@@ -3528,10 +3696,11 @@ export class MacroAgentTools {
     const W = this.lastShot!.width
     const H = this.lastShot!.height
 
-    let x = this.lastShot!.originX + Math.round(r.x / f)
-    let y = this.lastShot!.originY + Math.round(r.y / f)
-    let w = Math.round(r.w / f)
-    let h = Math.round(r.h / f)
+    const offset = unscaleCoord(r, f)
+    let x = this.lastShot!.originX + offset.x
+    let y = this.lastShot!.originY + offset.y
+    let w = unscaleLength(r.w, f)
+    let h = unscaleLength(r.h, f)
 
     x = Math.max(0, Math.min(x, W - 1))
     y = Math.max(0, Math.min(y, H - 1))
@@ -3549,14 +3718,31 @@ export class MacroAgentTools {
   // clicked 500px off: the icon sat at 1219,76 in the image and 1730,113 on the
   // screen, the macro ran clean, and it opened the wrong thing.
   // physical capture px -> uiv logical px: the captured display's scale for a
-  // desktop shot (physical width over the display's logical width, as the
-  // trail picture derives it), the page's devicePixelRatio for a tab shot
+  // desktop shot (desktopCaptureClickScale), the page's devicePixelRatio for a
+  // tab shot
   private captureScale (desktop: boolean, physicalWidth: number): number {
-    if (desktop) return window.screen && window.screen.width ? physicalWidth / window.screen.width : (window.devicePixelRatio || 1)
+    if (desktop) return desktopCaptureClickScale(physicalWidth)
     // the tab's ratio as measured at capture time (page zoom included); the
     // panel's is only a fallback for a tab that could not be asked
     if (this.lastShot && !this.lastShot.desktop && this.lastShot.tabDpr) return this.lastShot.tabDpr
     return window.devicePixelRatio || 1
+  }
+
+  /**
+   * Returns the global screen origin of the display a capture shows.
+   * @param desktop whether the capture is a desktop screenshot
+   * @returns the display's global DIP origin, looked up through the capture
+   *   hint the screenshot used, for a desktop capture; 0,0 for a tab capture
+   */
+  private captureOrigin = async (desktop: boolean): Promise<Point> => {
+    let origin: Point
+    if (desktop) {
+      origin = await desktopCaptureClickOrigin()
+    } else {
+      // tab points are viewport CSS px relative to the captured tab
+      origin = { x: 0, y: 0 }
+    }
+    return origin
   }
 
   private screenScaleNote (f: number, toLogical = 1, desktop = true): string {
@@ -3604,13 +3790,9 @@ export class MacroAgentTools {
   private viewZoom (w: number, h: number): number {
     const TARGET_LONG_SIDE = 900
     const MAX_ZOOM = 4
-    const maxPixels = this.screenshotter.MAX_PIXELS
 
-    let z = Math.max(1, Math.min(MAX_ZOOM, TARGET_LONG_SIDE / Math.max(1, Math.max(w, h))))
-    if (w * z * h * z > maxPixels) {
-      z = Math.sqrt(maxPixels / Math.max(1, w * h))
-    }
-    return z
+    const z = Math.max(1, Math.min(MAX_ZOOM, TARGET_LONG_SIDE / Math.max(1, Math.max(w, h))))
+    return z * VISION_PIXEL_BUDGET.fitFactor(w * z, h * z)
   }
 
   // Resize in place to `zoom`, nearest-neighbour, and report the exact output
@@ -3788,7 +3970,7 @@ export class MacroAgentTools {
       markLegend = '\n(marks: "elements" needs the browser scope — a desktop capture has no DOM to number.)'
     }
 
-    const processed: any = await this.screenshotter.processImage(modelBuffer)
+    const processed = await scaleForVision(VISION_PIXEL_BUDGET, modelBuffer)
     this.lastShot = {
       raw,
       scaleFactor: processed.scaleFactor || 1,
@@ -3889,7 +4071,7 @@ export class MacroAgentTools {
     const boxX = defaultedBox ? x - width / 2 : x
     const boxY = defaultedBox ? y - height / 2 : y
     let r = this.toRawRect({ x: boxX, y: boxY, w: width, h: height })
-    let asked = { w: Math.round(width / this.lastShot.scaleFactor), h: Math.round(height / this.lastShot.scaleFactor) }
+    let asked = { w: unscaleLength(width, this.lastShot.scaleFactor), h: unscaleLength(height, this.lastShot.scaleFactor) }
     let unwound = false
 
     // A zoomed frame is a trap: every later region is read inside the magnified
@@ -3904,7 +4086,7 @@ export class MacroAgentTools {
     if (!fits(r, asked) && zoomed) {
       this.lastShot = { ...this.lastShot, originX: 0, originY: 0, scaleFactor: this.lastShot.baseScale }
       r = this.toRawRect({ x: boxX, y: boxY, w: width, h: height })
-      asked = { w: Math.round(width / this.lastShot.scaleFactor), h: Math.round(height / this.lastShot.scaleFactor) }
+      asked = { w: unscaleLength(width, this.lastShot.scaleFactor), h: unscaleLength(height, this.lastShot.scaleFactor) }
       unwound = true
     }
 
@@ -3926,7 +4108,7 @@ export class MacroAgentTools {
       this.lastShot = { ...this.lastShot, originX: 0, originY: 0, scaleFactor: this.lastShot.baseScale }
       const { Jimp: J } = await import('jimp')
       const full = await J.read(this.lastShot.raw)
-      const shown: any = await this.screenshotter.processImage(await full.getBuffer('image/png'))
+      const shown = await scaleForVision(VISION_PIXEL_BUDGET, await full.getBuffer('image/png'))
       this.params.logMessage('Back to the full view', 'user', 'result')
       return {
         text: `Full view (${shown.scaledWidth}x${shown.scaledHeight} px) — your region covered the whole screenshot, so this is the overview rather than a magnification.${this.screenScaleNote(shown.scaleFactor || 1, this.captureScale(this.lastShot.desktop, this.lastShot.width), this.lastShot.desktop)}`,
@@ -3993,8 +4175,8 @@ export class MacroAgentTools {
     // chat hung there. Refuse the degenerate crop instead: it could never have
     // matched anything, and the model needs to know its box left the picture.
     const MIN_CROP_PX = 8
-    const askedW = Math.round(width / f)
-    const askedH = Math.round(height / f)
+    const askedW = unscaleLength(width, f)
+    const askedH = unscaleLength(height, f)
     if (rw < MIN_CROP_PX || rh < MIN_CROP_PX || rw < askedW / 2 || rh < askedH / 2) {
       const frameW = Math.round((this.lastShot.width - this.lastShot.originX) * f)
       const frameH = Math.round((this.lastShot.height - this.lastShot.originY) * f)
