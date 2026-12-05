@@ -13,7 +13,7 @@ import { getXModule2API, diagnoseHostConnectError, PermissionStatus } from '@/se
 import { goUivUrl } from '@/common/uiv_link'
 import { getNativeCVAPI } from '@/services/desktop'
 import { getNativeXYAPI, MouseButton, MouseEventType } from '@/services/xy'
-import { getDesktopDipAnchor, dipToPhysPoint, getDesktopCaptureHint } from '@/services/desktop_dip'
+import { getDesktopDipAnchor, dipToPhysPoint, getDesktopCaptureHint, fetchBrowserDisplay } from '@/services/desktop_dip'
 import { probeXModules2, xmodules2Active, getXModuleVersion, xmoduleVersionOutdated, MIN_XMODULE2_VERSION } from '@/services/xmodules2/routing'
 import { searchImageInExtension as searchV2 } from '@/services/vision2/adaptor'
 import { getXFile } from '@/services/xmodules/xfile'
@@ -574,19 +574,14 @@ class XModules2Tab extends React.Component<Props, OwnState> {
           ? ` · accessibility: ${perms.accessibility ? 'granted' : 'MISSING'} · screen recording: ${perms.screenRecording ? 'granted' : 'MISSING'}`
           : ''
         // Which display is the browser on? Desktop vision follows it.
-        return Promise.all([
-          api.invoke('get_display_list').catch(() => null),
-          api.invoke('get_active_browser_outer_rect', {}).catch(() => null)
-        ]).then(([displays, rect]: [any[] | null, any | null]) => {
+        return fetchBrowserDisplay().catch(() => null).then((found) => {
           let displayNote = ''
-          if (displays && displays.length) {
-            const on = rect && displays.find(d =>
-              rect.x + rect.width / 2 >= d.x && rect.x + rect.width / 2 < d.x + d.width &&
-              rect.y + rect.height / 2 >= d.y && rect.y + rect.height / 2 < d.y + d.height)
+          if (found && found.displays.length) {
+            const on = found.browserDisplay
             const where = on
               ? `browser on "${on.name || 'display ' + on.id}" (${on.width}x${on.height} @${on.scaleFactor}x, ${on.dpi} dpi)${on.isPrimary ? ', primary' : ''}`
               : 'browser display not detected — desktop vision uses the primary display'
-            displayNote = ` · ${displays.length} display${displays.length > 1 ? 's' : ''} detected, ${where}`
+            displayNote = ` · ${found.displays.length} display${found.displays.length > 1 ? 's' : ''} detected, ${where}`
           }
           this.setState({
             hostTest: { ok: true, title: `Native host connected (v${version})`, detail: `One exe serves file access, input, vision, OCR and run-process${permNote}${displayNote}` },

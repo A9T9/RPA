@@ -21,6 +21,8 @@
 import { getNativeXYAPI } from './xy'
 import { getXModule2API } from './xmodules2/native'
 import csIpc from '../common/ipc/ipc_cs'
+import { Point } from '../common/types'
+import { isWindows } from '../common/ts_utils'
 
 export type DesktopDipAnchor = {
   dipX: number
@@ -93,6 +95,45 @@ export const dipShiftOf = (a: DesktopDipAnchor) => ({
 
 export type DisplayHintRect = { x: number, y: number, width: number, height: number }
 
+/**
+ * Returns the display whose bounds hold a point, or undefined when none does.
+ *
+ * Bounds are half-open, so a point on the shared edge of two adjacent
+ * displays belongs to the right or lower one. The point and the bounds share
+ * get_display_list units: physical px on Windows, points on macOS.
+ */
+export const findDisplayHoldingPoint = <D extends DisplayHintRect>(displays: D[], point: Point): D | undefined =>
+  displays.find(d => point.x >= d.x && point.x < d.x + d.width && point.y >= d.y && point.y < d.y + d.height)
+
+/**
+ * Returns the display holding a window rect's center, or undefined when none
+ * does; the rect shares the displays' units.
+ */
+const findDisplayHoldingRectCenter = <D extends DisplayHintRect>(displays: D[], rect: DisplayHintRect): D | undefined =>
+  findDisplayHoldingPoint(displays, { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
+
+/**
+ * Fetches a fresh display list and the foreground browser window rect, and
+ * returns the list with the display holding the window's center.
+ *
+ * The browser display is undefined when the host reports no browser window
+ * or no display holds its center. The rect and the raw display bounds share
+ * units per platform: physical px on Windows, points on macOS. Rejects when
+ * the display list request fails.
+ */
+export const fetchBrowserDisplay = async (): Promise<{ displays: any[], browserDisplay: any | undefined }> => {
+  const api = getXModule2API()
+  const [displays, rect] = await Promise.all([
+    api.getDisplayList(),
+    api.invoke('get_active_browser_outer_rect', {}).catch(() => null)
+  ])
+
+  // Normalize a missing host reply to an empty list.
+  const displayList: any[] = displays || []
+  const browserDisplay = rect == null ? undefined : findDisplayHoldingRectCenter(displayList, rect)
+  return { displays: displayList, browserDisplay }
+}
+
 // Displays move/rescale rarely; don't pay a host round-trip per capture.
 let displayListCache: { at: number, value: any[] } | null = null
 const DISPLAY_LIST_CACHE_MS = 5000
@@ -102,7 +143,7 @@ const getDisplayList = (): Promise<any[]> => {
   if (displayListCache && now - displayListCache.at < DISPLAY_LIST_CACHE_MS) {
     return Promise.resolve(displayListCache.value)
   }
-  return getXModule2API().invoke('get_display_list')
+  return getXModule2API().getDisplayList()
     .then((displays: any[]) => {
       displayListCache = { at: Date.now(), value: displays || [] }
       return displayListCache.value
@@ -147,7 +188,7 @@ export const getDesktopCaptureHint = (): Promise<DisplayHintRect | null> => {
   // unchanged (their anchor is null anyway, and get_display_list units
   // differ: points on macOS, physical px on Windows — the space the host
   // compares hints in).
-  if (!/windows/i.test(window.navigator.userAgent)) return Promise.resolve(null)
+  if (!isWindows()) return Promise.resolve(null)
   if (hintCache && Date.now() - hintCache.at < HINT_CACHE_MS) {
     return Promise.resolve(hintCache.value)
   }
@@ -164,8 +205,7 @@ export const getDesktopCaptureHint = (): Promise<DisplayHintRect | null> => {
         // (older anchor shape) fall back to the old inward nudge.
         const px = anchor.physX + (anchor.physW && anchor.physW > 0 ? anchor.physW / 2 : 16)
         const py = anchor.physY + (anchor.physH && anchor.physH > 0 ? anchor.physH / 2 : 16)
-        const containing = displays.find((d: any) =>
-          px >= d.x && px < d.x + d.width && py >= d.y && py < d.y + d.height)
+        const containing = findDisplayHoldingPoint(displays, { x: px, y: py })
         const d = containing || displays.reduce((best: any, d: any) => {
           // window dragged mostly off-screen: nearest display by distance
           // from the probe point to the display's bounds
