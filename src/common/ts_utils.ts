@@ -122,6 +122,11 @@ export const compose = (...args: Function[]) => {
   }, (x: any) => x, args)
 }
 
+// Report whether a value is a member of a readonly tuple, narrowing it to the tuple's member type
+export function isTupleMember<T extends readonly unknown[]> (tuple: T, value: unknown): value is T[number] {
+  return tuple.some((member) => member === value)
+}
+
 export const map = partial((fn: Function, list: any[]) => {
   const result = []
 
@@ -1025,6 +1030,16 @@ export function pointToFitRect (data: PointToFitRectOptions): Point {
   })()
 
   return { x, y }
+}
+
+/**
+ * Compute the factor that fits a size inside a bounding box, keeping its aspect ratio.
+ * @param size width and height to fit
+ * @param bound width and height of the box
+ * @returns the largest factor at most 1 that brings both sides within the box
+ */
+export function fitFactorWithin (size: Size, bound: Size): number {
+  return Math.min(1, bound.width / size.width, bound.height / size.height)
 }
 
 export function addInBetween <T> (item: T, list: T[]): T[] {
