@@ -29,6 +29,7 @@
 
 import { getNativeCVAPI } from './desktop'
 import { getDesktopCaptureHint, getDesktopDipAnchor, dipToPhysPoint, DisplayHintRect } from './desktop_dip'
+import { currentOsKey } from '@/common/ts_utils'
 import storage from '@/common/storage'
 import { store } from '@/redux'
 import * as act from '@/actions'
@@ -101,10 +102,10 @@ const sameRect = (a: DisplayHintRect, b: DisplayHintRect) =>
 
 // Platforms with a host-side overlay implementation. Everything below
 // no-ops elsewhere (Linux/Wayland) so callers can fire-and-forget.
-const overlayOS = (): 'win' | 'mac' | null =>
-  /windows/i.test(window.navigator.userAgent) ? 'win'
-    : /macintosh|mac os x/i.test(window.navigator.userAgent) ? 'mac'
-      : null
+const overlayOS = (): 'win' | 'mac' | null => {
+  const osKey = currentOsKey()
+  return osKey === 'linux' ? null : osKey
+}
 
 // mac sentinel for "the active display, resolved host-side" — the border
 // RPC goes out without a rect; the zero rect only feeds the dedupe logic.

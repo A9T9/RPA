@@ -1,5 +1,6 @@
 import { globMatch } from './glob'
 import { and } from './utils'
+import { Rect } from './types'
 
 export const getStyle = function (dom: HTMLElement): Record<string, any> {
   if (!dom)   throw new Error('getStyle: dom does not exist')
@@ -312,8 +313,6 @@ export function imageDataFromUrl (url: string): Promise<ImageData> {
     return context.getImageData(0, 0, width, height)
   })
 }
-
-export type Rect = { x: number, y: number, width: number, height: number }
 
 export function subImage (imageUrl: string, rect: Rect): Promise<string> {
   return new Promise((resolve, reject) => {

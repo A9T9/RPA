@@ -1,7 +1,7 @@
 import { Macro } from "@/services/player/macro";
-import { MacroResultStatus } from "@/services/kv_data/macro_extra_data"
+import { MacroExtraData } from "@/services/kv_data/macro_extra_data"
 import { EntryNode } from "@/services/storage/std/standard_storage"
-import { StorageStrategyType } from "@/services/storage";
+import { StorageStrategyType, StorageTarget } from "@/services/storage";
 import { MacroInState } from "@/reducers/state";
 
 declare const editTestCase: (macroId: string) => any
@@ -11,7 +11,7 @@ declare const setMacrosExtra: (macrosExtra: any, opts?: { shouldPersist?: boolea
 declare const findSameNameMacro: (name: string, macros: Macro[]) => Macro | undefined
 declare const findSamePathMacro: (path: string, macros: EntryNode[]) => EntryNode | undefined
 declare const findMacrosInFolder: (folderPath: string, macros: Macro[]) => Macro[]
-declare const updateMacroPlayStatus: (macroId: string, status: MacroResultStatus | null) => any
+declare const updateMacroExtra: (macroId: string, extra: Partial<MacroExtraData>) => any
 declare const updateUI: (data: any) => any
 declare const saveEditing: (api: any) => void
 declare const selectCommand: (index: number, forceClick?: boolean) => any
@@ -24,13 +24,14 @@ declare const addTestCases: (data: { folder?: string; overwrite?: boolean; stora
 declare const listCSV: () => any
 declare const listVisions: () => any
 declare const listScreenshots: () => any
+declare const listStorageTargetFiles: (target: StorageTarget) => any
 declare const updateConfig: (partialConfig: Record<string, any>) => any
 
 export {
   saveEditingAsExisted,
   editTestCase,
   editNewTestCase,
-  updateMacroPlayStatus,
+  updateMacroExtra,
   setMacrosExtra,
   findSameNameMacro,
   findSamePathMacro,
@@ -45,5 +46,6 @@ export {
   listCSV,
   listVisions,
   listScreenshots,
+  listStorageTargetFiles,
   updateConfig
 }

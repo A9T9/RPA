@@ -1,8 +1,8 @@
 /* global PREINSTALL_CSV_LIST PREINSTALL_VISION_LIST */
 
-import { message } from 'antd'
+import { Modal, message } from 'antd'
 import { type3, types as T } from './action_types'
-import { pick, until, on, map, compose, uid, delay, loadCsv, loadImage, withFileExtension, validateStandardName } from '../common/utils'
+import { pick, until, on, map, compose, uid, delay, loadCsv, loadImage, validateStandardName, ensureExtName } from '../common/utils'
 import csIpc from '../common/ipc/ipc_cs'
 import storage from '../common/storage'
 import { getStorageManager, StorageTarget, StorageStrategyType } from '../services/storage'
@@ -10,26 +10,44 @@ import { normalizeCommand, normalizeTestCase } from '../models/test_case_model'
 import { getPlayer } from '../common/player'
 import { backup } from '../services/backup/backup'
 import log from '../common/log'
+import FileSaver from '../common/lib/file_saver'
 import { fromJSONString } from '../common/convert_utils'
 import config from '../config'
 import { CLASSIC_PREINSTALL, JS_PREINSTALL, PREINSTALL_CLASSIC_ROOT_FOLDER, PREINSTALL_ROOT_FOLDER } from '../config/preinstall_macros'
 import { WELCOME_SCRIPT, STAR_SCRIPT, CAT_SCRIPT } from '../config/preinstall_js_scripts'
 import Ext from '../common/web_extension'
 import { getMacroExtraKeyValueData } from '../services/kv_data/macro_extra_data'
-import { getBreakpoints, getBreakpointsByMacroId, getCurrentMacroId, getErrorCommandIndices, getWarningCommandIndices, getMacrosExtra, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
+import { editorSelectedCommand, getBreakpoints, getCommandIndicesByMacroId, getCurrentMacroId, getMacrosExtra, getMacroExtraByMacroId, getMacroFileNodeList, hasUnsavedMacro } from '../recomputed'
 import { prompt } from '../components/prompt'
 import { isValidCmd } from '../common/command'
+import { isCVTypeForDesktop } from '../common/cv_utils'
 import { getMacroCallStack } from '../services/player/call_stack/call_stack'
 import { MacroStatus } from '../services/player/macro'
 import getSaveTestCase from '../components/save_test_case'
 import { posix as path } from '../common/lib/path'
-import { uniqueStrings, flow } from '../common/ts_utils'
+import { uniqueStrings, flow, withFileExtension } from '../common/ts_utils'
 import { renderLog } from '../common/macro_log'
 import { getLogService } from '../services/log'
 import { getMiscData, MiscKey } from '../services/kv_data/misc_data'
 import { INCREMENT } from '../reducers'
 
 let recordedCount = 0
+
+// list action refreshing the panel list of each resource storage area;
+// macro storage events reload the macro tree themselves
+const LIST_ACTION_BY_STORAGE_TARGET = {
+  [StorageTarget.CSV]: listCSV,
+  [StorageTarget.Screenshot]: listScreenshots,
+  [StorageTarget.Vision]: listVisions
+}
+
+// storage area behind each side panel Data sub-tab and dashboard bottom panel
+// tab that lists files; both panels key their tabs alike
+const STORAGE_TARGET_BY_RESOURCE_TAB = {
+  Screenshots: StorageTarget.Screenshot,
+  CSV: StorageTarget.CSV,
+  Vision: StorageTarget.Vision
+}
 
 const saveEditing = ({ dispatch, getState }) => {
   const state  = getState()
@@ -50,7 +68,7 @@ const saveMacroExtra = (id) => ({ dispatch, getState }) => {
   }
 
   const macroId = id || getCurrentMacroId(state)
-  const updated = state.editor.macrosExtra[macroId] || {}
+  const updated = getMacroExtraByMacroId(state.editor.macrosExtra, macroId)
 
   return getMacroExtraKeyValueData().update(macroId, (data) => {
     return {
@@ -464,7 +482,7 @@ export function saveEditingAsExisted () {
     if (hasUnsavedMacro(state)) {
       // Reset test case status
       dispatch(
-        updateMacroPlayStatus(macroId, null)
+        updateMacroExtra(macroId, { status: null })
       )
     }
 
@@ -751,7 +769,7 @@ export function removeTestCase (macroId) {
 
     // Reset test case status
     dispatch(
-      updateMacroPlayStatus(macroId, null)
+      updateMacroExtra(macroId, { status: null })
     )
 
     return getStorageManager()
@@ -800,30 +818,22 @@ export function setTimeoutStatus (args) {
   }
 }
 
-export function addPlayerWarningCommandIndex (index) {
+/**
+ * Adds a command index to one command-index list of the macro open in the editor,
+ * keeping the stored list when it already holds the index.
+ *
+ * @param {import('../recomputed').CommandIndexField} field  per-macro extra field holding the list
+ * @param {number} index  command index to add
+ */
+export function addPlayerCommandIndex (field, index) {
   return (dispatch, getState) => {
-    const state               = getState()
-    const macroId             = getCurrentMacroId(state)
-    const indices             = getWarningCommandIndices(state)
-    const warningCommandIndices = indices.indexOf(index) === -1
-                                  ? [...indices, index]
-                                  :  indices
+    const state   = getState()
+    const macroId = getCurrentMacroId(state)
+    const indices = getCommandIndicesByMacroId(getMacrosExtra(state), macroId, field)
     dispatch(
-      updateMacroExtra(macroId, { warningCommandIndices })
-    )
-  }
-}
-
-export function addPlayerErrorCommandIndex (index) {
-  return (dispatch, getState) => {
-    const state               = getState()
-    const macroId             = getCurrentMacroId(state)
-    const indices             = getErrorCommandIndices(state)
-    const errorCommandIndices = indices.indexOf(index) === -1
-                                  ? [...indices, index]
-                                  :  indices
-    dispatch(
-      updateMacroExtra(macroId, { errorCommandIndices })
+      updateMacroExtra(macroId, {
+        [field]: indices.indexOf(index) === -1 ? [...indices, index] : indices
+      })
     )
   }
 }
@@ -967,6 +977,19 @@ export function setMacrosExtra (data, options = {}) {
   }
 }
 
+/**
+ * Mirrors the persisted file descriptions into the store, for the file lists
+ * and the macro tree.
+ *
+ * @param {Record<string, Record<string, string>>} descriptions  each storage target's descriptions by file id
+ */
+export function setFileDescriptions (descriptions) {
+  return {
+    type: T.SET_FILE_DESCRIPTIONS,
+    data: descriptions
+  }
+}
+
 export function updateMacroExtra (id, extra) {
   // TODO: the key for extra info should be different,
   // something like storage mode + storage path + file name
@@ -974,36 +997,6 @@ export function updateMacroExtra (id, extra) {
     type: T.UPDATE_ONE_MACRO_EXTRA,
     data: { id, extra },
     post: saveMacroExtra(id)
-  }
-}
-
-export function updateMacroPlayStatus (id, status) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { status }))
-  }
-}
-
-export function updateMacroBreakpoints (id, breakpointIndices) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { breakpointIndices }))
-  }
-}
-
-export function updateMacroDoneCommandsIndices (id, doneCommandIndices) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { doneCommandIndices }))
-  }
-}
-
-export function updateMacroErrorCommandsIndices (id, errorCommandIndices) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { errorCommandIndices }))
-  }
-}
-
-export function updateMacroWarningCommandsIndices (id, warningCommandIndices) {
-  return (dispatch, getState) => {
-    dispatch(updateMacroExtra(id, { warningCommandIndices }))
   }
 }
 
@@ -1053,7 +1046,7 @@ export function commonPlayerState (state, options, macroId, macroName) {
     ...(options.overrideScope || {})
   }
 
-  const breakpoints = macroId ? getBreakpointsByMacroId(state, macroId) : getBreakpoints(state)
+  const breakpoints = macroId ? getCommandIndicesByMacroId(state.editor.macrosExtra, macroId, 'breakpointIndices') : getBreakpoints(state)
 
   const opts = compose(
     on('resources'),
@@ -1116,6 +1109,65 @@ export function playerPlay (options) {
   }
 }
 
+/**
+ * Delete a CSV file from storage, refresh the CSV list, and report the deletion.
+ * @param {{name: string}} csv - CSV list entry
+ * @returns {Function} thunk starting the deletion; it returns nothing
+ */
+export function removeCSV (csv) {
+  return (dispatch) => {
+    const csvStorage  = getStorageManager().getCSVStorage()
+
+    csvStorage.remove(csv.name)
+    .then(() => dispatch(listCSV()))
+    .then(() => {
+      message.success(`successfully deleted`)
+      dispatch(addLog('info', `${csv.name} deleted`))
+    })
+  }
+}
+
+/**
+ * Open a CSV file in the CSV editor window.
+ * @param {{name: string}} csv - CSV list entry
+ * @returns {Function} thunk opening the window; it dispatches nothing
+ */
+export function viewCSV (csv) {
+  return () => {
+    window.open(`./csv_editor.html?csv=${csv.name}`, '', 'width=600,height=500,scrollbars=true')
+  }
+}
+
+/**
+ * Save a CSV file's stored text to the user's downloads under its name.
+ * @param {{name: string, fullPath: string}} csv - CSV list entry
+ * @returns {Function} thunk starting the download; it dispatches nothing
+ */
+export function downloadCSV (csv) {
+  return () => {
+    getStorageManager().getCSVStorage().read(csv.fullPath, 'Text')
+    .then(text => {
+      const blob = new Blob([text])
+      FileSaver.saveAs(blob, csv.name)
+    })
+  }
+}
+
+/**
+ * Save a stored screenshot to the user's downloads under its name.
+ * @param {string} name - download file name
+ * @param {string} fullPath - stored screenshot path
+ * @returns {Function} thunk returning the read-and-save promise; it dispatches nothing
+ */
+export function downloadScreenshot (name, fullPath) {
+  return () => {
+    return getStorageManager().getScreenshotStorage().read(fullPath, 'ArrayBuffer')
+    .then(buffer => {
+      FileSaver.saveAs(new Blob([new Uint8Array(buffer)]), name)
+    })
+  }
+}
+
 export function listCSV () {
   return (dispatch, getState) => {
     const csvStorage = getStorageManager().getCSVStorage()
@@ -1124,6 +1176,7 @@ export function listCSV () {
     .then(list => {
       return Promise.all(list.map(item => {
         return {
+          id:         csvStorage.filePath(item.fullPath),
           name:       item.name,
           size:       item.size,
           fullPath:   item.fullPath,
@@ -1152,6 +1205,7 @@ export function listScreenshots () {
       // log('listScreenshots', list)
 
       return list.map(item => ({
+        id:         man.filePath(item.fullPath),
         name:       item.name,
         fullPath:   item.fullPath,
         createTime: new Date(item.lastModified)
@@ -1178,6 +1232,7 @@ export function listVisions () {
       // log('listVisions', list)
 
       return list.map(item => ({
+        id:         visionStorage.filePath(item.fullPath),
         name:       item.name,
         fullPath:   item.fullPath,
         createTime: new Date(item.lastModified)
@@ -1192,6 +1247,184 @@ export function listVisions () {
     .catch(e => {
       log.error('listVisions error', e)
       return Promise.reject(e)
+    })
+  }
+}
+
+/**
+ * Builds the list action refreshing one resource storage area's panel list.
+ *
+ * @param {StorageTarget} target  storage area whose list refreshes
+ * @returns the area's list thunk
+ */
+export function listStorageTargetFiles (target) {
+  const listAction = LIST_ACTION_BY_STORAGE_TARGET[target]
+
+  if (listAction === undefined) {
+    throw new Error(`listStorageTargetFiles: storage target ${StorageTarget[target]} has no panel list; expected CSV, Screenshot, or Vision`)
+  }
+
+  return listAction()
+}
+
+/**
+ * Refreshes the resource file list a side panel Data sub-tab or dashboard
+ * bottom panel tab shows as it comes into view.
+ *
+ * @param {string} tabKey  key of the tab coming into view
+ * @returns a thunk dispatching the tab's list refresh
+ */
+export function listResourceTabFiles (tabKey) {
+  return (dispatch) => {
+    const storageTarget = STORAGE_TARGET_BY_RESOURCE_TAB[tabKey]
+
+    // tabs listing no storage files, eg Logs and Variables, refresh nothing
+    if (storageTarget === undefined) return
+
+    return dispatch(listStorageTargetFiles(storageTarget))
+  }
+}
+
+/**
+ * Rename a Visual tab image to a typed name, giving it .png when it lacks it, and refresh the image list.
+ * @param {string} oldName - stored image file name
+ * @param {string} newName - name typed in the image list
+ * @returns {Function} thunk resolving after the rename; on a storage error it shows the error and rejects with it
+ */
+export function renameVision (oldName, newName) {
+  return (dispatch) => {
+    return getStorageManager()
+    .getVisionStorage()
+    .rename(oldName, ensureExtName('.png', newName))
+    .then(() => {
+      message.success('Successfully renamed')
+      dispatch(listVisions())
+    })
+    .catch(e => {
+      message.error(e.message)
+      throw e
+    })
+  }
+}
+
+/**
+ * Validate a Visual tab image base name as a standard name, showing the violation before rethrowing it.
+ * @param {string} baseName - image file name without its extension
+ * @throws {Error} the standard-name violation, after it is shown
+ */
+function validateVisionBaseName (baseName) {
+  try {
+    validateStandardName(baseName, true)
+  } catch (e) {
+    message.error(e.message)
+    throw e
+  }
+}
+
+/**
+ * Show a conflict when a stored Visual tab image already holds a file name.
+ * @param {string} fullName - image file name with its extension
+ * @returns {Promise<Error|undefined>} the conflict error shown, or undefined for a free name
+ */
+function reportVisionNameConflict (fullName) {
+  return getStorageManager()
+  .getVisionStorage()
+  .exists(fullName)
+  .then(exists => {
+    if (exists) {
+      const conflict = new Error(`'${fullName}' already exists`)
+      message.error(conflict.message)
+      return conflict
+    } else {
+      // a name no stored image holds has no conflict
+      return undefined
+    }
+  })
+}
+
+/**
+ * Check a name typed for a Visual tab image: a valid standard base name no stored image holds.
+ * @param {string} name - typed image file name
+ * @returns {Function} thunk resolving true for a usable name, else false after showing the conflict; it throws an invalid base name after showing it
+ */
+export function isVisionNameValid (name) {
+  return () => {
+    return Promise.resolve(
+      withFileExtension(name, (baseName) => {
+        validateVisionBaseName(baseName)
+        return baseName
+      })
+    )
+    .then(() => reportVisionNameConflict(name))
+    .then(conflict => conflict === undefined)
+  }
+}
+
+/**
+ * Open a Visual tab image in the vision editor window.
+ * @param {string} filePath - stored image file name
+ * @returns {Function} thunk opening the window; it dispatches nothing
+ */
+export function viewVision (filePath) {
+  return () => {
+    window.open(`./vision_editor.html?vision=${filePath}`, '', 'width=600,height=500,scrollbars=true')
+  }
+}
+
+/**
+ * Write a Visual tab image name into the selected command's target when that command takes an image target.
+ * @param {string} filePath - stored image file name
+ * @returns {Function} thunk returning the error notice when the selected command takes no image target
+ */
+export function addVisionNameToTargetBox (filePath) {
+  return (dispatch, getState) => {
+    const state = getState()
+    const selectedCmd = editorSelectedCommand(state)
+    const selectedCmdIsVisualSearch = (() => {
+      if (!selectedCmd) return false
+      if (isCVTypeForDesktop(state.config.cvScope) && selectedCmd.cmd === 'visionLimitSearchArea')  return true
+
+      return [
+        'visionFind', 'visualSearch',
+        'visualAssert', 'visualVerify',
+        'XClick', 'XClickText', 'XClickTextRelative', 'XClickRelative', 'XMove', 'XMoveText', 'XMoveTextRelative', 'XMoveRelative',
+        'OCRExtract', 'OCRExtractRelative', 'OCRExtractbyTextRelative', 'visionLimitSearchAreaRelative', 'visionLimitSearchAreabyTextRelative'
+      ].indexOf(selectedCmd.cmd) !== -1
+    })()
+
+    if (!selectedCmdIsVisualSearch) {
+      return message.error(`Image names can only be added to the target box if a vision related command is selected`)
+    }
+
+    dispatch(updateSelectedCommand({ target: filePath }))
+  }
+}
+
+/**
+ * Ask the user to confirm deleting a Visual tab image; on confirmation delete it and refresh the image list.
+ * @param {string} name - stored image file name
+ * @returns {Function} thunk returning the confirmation dialog handle
+ */
+export function deleteVision (name) {
+  return (dispatch) => {
+    return Modal.confirm({
+      title: 'Sure to delete?',
+      okText: 'Delete',
+      onOk: () => {
+        return getStorageManager()
+        .getVisionStorage()
+        .remove(name)
+        .then(() => {
+          message.success('Successfully deleted')
+          dispatch(listVisions())
+        })
+        .catch(e => {
+          log.error(e)
+        })
+      },
+      onCancel: () => {
+        return Promise.resolve(true)
+      }
     })
   }
 }
@@ -1214,22 +1447,11 @@ export function renameVisionImage (fileName, shouldUpdateCommand = true) {
           const timeout = delay(() => true, 100)
           if (finalBaseName === baseName) return timeout
 
-          try {
-            validateStandardName(finalBaseName, true)
-          } catch (e) {
-            message.error(e.message)
-            throw e
-          }
+          validateVisionBaseName(finalBaseName)
 
-          return getStorageManager()
-          .getVisionStorage()
-          .exists(addExtName(finalBaseName))
-          .then(result => {
-            if (result) {
-              const msg = `'${addExtName(finalBaseName)}' already exists`
-              message.error(msg)
-              throw new Error(msg)
-            }
+          return reportVisionNameConflict(addExtName(finalBaseName))
+          .then(conflict => {
+            if (conflict !== undefined) throw conflict
 
             return getStorageManager()
             .getVisionStorage()
@@ -1353,12 +1575,12 @@ export function updateUI (data) {
 export function addBreakpoint (macroId, commandIndex) {
   return (dispatch, getState) => {
     const state      = getState()
-    const extra      = state.editor.macrosExtra[macroId] || {}
+    const extra      = getMacroExtraByMacroId(state.editor.macrosExtra, macroId)
     const indices    = extra.breakpointIndices || []
     const newIndices = indices.indexOf(commandIndex) === -1 ? [...indices, commandIndex] : indices
 
     dispatch(
-      updateMacroBreakpoints(macroId, newIndices)
+      updateMacroExtra(macroId, { breakpointIndices: newIndices })
     )
   }
 }
@@ -1366,12 +1588,12 @@ export function addBreakpoint (macroId, commandIndex) {
 export function removeBreakpoint (macroId, commandIndex) {
   return (dispatch, getState) => {
     const state      = getState()
-    const extra      = state.editor.macrosExtra[macroId] || {}
+    const extra      = getMacroExtraByMacroId(state.editor.macrosExtra, macroId)
     const indices    = extra.breakpointIndices || []
     const newIndices = indices.filter(index => index !== commandIndex)
 
     dispatch(
-      updateMacroBreakpoints(macroId, newIndices)
+      updateMacroExtra(macroId, { breakpointIndices: newIndices })
     )
   }
 }

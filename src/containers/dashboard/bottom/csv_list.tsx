@@ -3,8 +3,11 @@ import { Button, Table, Popconfirm } from 'antd'
 import { EyeOutlined, DownloadOutlined, CloseOutlined } from '@ant-design/icons';
 
 import { readableSize } from '@/services/storage/flat/storage'
+import { StorageTarget } from '@/services/storage'
+import { FileDescription } from '@/components/file_description'
 
 export type Csv = {
+  id:         string;
   name:       string;
   size:       number;
   fullPath:   string;
@@ -24,7 +27,15 @@ export class CsvList extends React.PureComponent<CsvListProps> {
       {
         title: 'Name',
         dataIndex: 'name',
-        key: 'name'
+        key: 'name',
+        render: (name: string, csv: Csv) => {
+          return (
+            <span>
+              {name}
+              <FileDescription target={StorageTarget.CSV} id={csv.id} />
+            </span>
+          )
+        }
       },
       {
         title: 'Size',

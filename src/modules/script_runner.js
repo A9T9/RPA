@@ -6,10 +6,10 @@ import { CaptureScreenshotService } from '@/common/capture_screenshot'
 import clipboard from '@/common/clipboard'
 import { parseFromCSV, stringifyToCSV } from '@/common/csv'
 import { isCVTypeForDesktop } from '@/common/cv_utils'
-import { getStorageManager, StorageStrategyType } from '@/services/storage'
+import { getStorageManager, StorageStrategyType, StorageTarget } from '@/services/storage'
 import csIpc from '@/common/ipc/ipc_cs'
 import { getPlayer, Player } from '@/common/player'
-import { milliSecondsToStringInSecond, safeUpdateIn, isMac as isMacOS, isWindows as isWindowsOS, isLinux as isLinuxOS } from '@/common/ts_utils'
+import { milliSecondsToStringInSecond, safeUpdateIn, currentDesktopOs, isMac as isMacOS, isWindows as isWindowsOS, isLinux as isLinuxOS } from '@/common/ts_utils'
 import { getNativeFileSystemAPI } from '@/services/filesystem'
 import { getNativeXYAPI } from '@/services/xy'
 import { findBeaconRect } from '@/services/xy/beacon'
@@ -30,7 +30,7 @@ import { transpileScript } from '@/modules/js_transpile'
 import { installEvaluateFunctionSource } from '@/modules/evaluate_function'
 import { frameMergedPosition, locateMergedLine, resolveIncludes } from '@/modules/js_includes'
 import { getOcrResponse, guardOcrSettings } from '@/modules/ocr'
-import { askBackgroundToRunCommand, runCsFreeCommands, getCdpInputFallbackCount } from '@/modules/run_command'
+import { askBackgroundToRunCommand, runCsFreeCommands, getCdpInputFallbackCount, RESOURCE_FILE_STORES } from '@/modules/run_command'
 import { isCdpInputAvailable, isCdpAttached, primeCdpAttach, holdCdpAttachDuringRun, cdpEvaluate, sendCdpWheelEvent, sendCdpKeyEvent, releaseCdpKeys } from '@/services/cdp_input'
 import { pickBridgeTab, setBridgeTab } from '@/common/tab_utils'
 import { getLastDownloadPath, getLastDownloadInfo } from '@/common/last_download'
@@ -40,7 +40,7 @@ import { getMacroMonitor } from '@/services/player/monitor/macro_monitor'
 import { hasUnsavedMacro } from '@/recomputed'
 import { store } from '@/redux'
 import { searchVision } from '@/search_vision'
-import { ocrLanguageTag, ocrMatchRect, searchTextInOCRResponse } from '@/services/ocr'
+import { listedOcrEngineNames, ocrEngineNameForNumber, ocrEngineNumberForName, ocrEngineReader, ocrLanguageTag, ocrMatchRect, osLocalOcrEngineName, searchTextInOCRResponse } from '@/services/ocr'
 import { OcrHighlightType } from '@/services/ocr/types'
 import { delayMs, setIn, dataURItoBlob, ensureExtName, cloneSerializableLocalStorage } from '@/common/utils'
 import { subImage } from '@/common/dom_utils'
@@ -795,9 +795,12 @@ uiv.requireAppVersion = function (minimum) {
   return actual;
 };
 
+// Return the focused app's default paste shortcut: Meta+V on macOS, else Control+V.
+uiv.__pasteChord = function () { return uiv.getVar('!OS') === 'mac' ? 'Meta+V' : 'Control+V'; };
+
 uiv.desktop.keyboard.insertText = function (text, opts) {
   opts = opts || {};
-  var chord = opts.chord || (uiv.getVar('!OS') === 'mac' ? 'Meta+V' : 'Control+V');
+  var chord = opts.chord || uiv.__pasteChord();
   var settle = opts.settle === undefined ? 1000 : Number(opts.settle);
   uiv.clipboard.write(text === undefined || text === null ? '' : String(text));
   if (settle > 0) uiv.sleep(settle);
@@ -3871,12 +3874,7 @@ async function startScriptSession (tab) {
     '!WaitForVisible': false,
     '!StringEscape': true,
     '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-    '!OS': (() => {
-      const ua = window.navigator.userAgent
-      if (/windows/i.test(ua)) return 'windows'
-      if (/mac/i.test(ua)) return 'mac'
-      return 'linux'
-    })(),
+    '!OS': currentDesktopOs(),
     ...scriptScopeOverrides // a uiv.setVar'd timeout still wins
   }, true)
 
@@ -4708,21 +4706,6 @@ async function runAiCommand (cmd, promptText) {
 // the state this replaces — and a macro pasted over from the classic side
 // would run with a reader nobody chose. The error names the replacement, so
 // the fix is the next thing you read.
-const OCR_ENGINE_NAMES = {
-  builtin:          98, // cross-platform ocrs in the XModule host — the SAME recognition on every OS
-  javascript:       98, // deprecated alias (the removed Tesseract engine's name)
-  builtin_win:      99, // OS reader: Windows.Media.Ocr
-  builtin_mac:      99, // OS reader: Apple Vision
-  xmodule:          99, // deprecated alias of builtin_win/builtin_mac
-  aiprovider:       90, // the configured AI provider as OCR engine (task 'aiocr')
-  ocrspace_engine1:  1,
-  ocrspace_engine2:  2,
-  ocrspace_engine3:  3
-}
-// the name shown when a caller sends a bare number: the OS-appropriate one
-const OS_LOCAL_OCR_NAME = /mac/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '') ? 'builtin_mac' : 'builtin_win'
-const OCR_ENGINE_BY_NUMBER = { 98: 'builtin', 99: OS_LOCAL_OCR_NAME, 90: 'aiprovider', 1: 'ocrspace_engine1', 2: 'ocrspace_engine2', 3: 'ocrspace_engine3' }
-const OCR_ENGINE_LIST = Object.keys(OCR_ENGINE_NAMES).filter(n => n !== 'javascript' && n !== 'xmodule').map(n => `'${n}'`).join(', ')
 
 // undefined when the caller passed nothing — the difference between "no engine
 // asked for" and "this engine asked for" decides the desktop-scope default
@@ -4731,17 +4714,19 @@ const resolveOcrEngine = (value, where) => {
   if (value === undefined || value === null || value === '') return undefined
 
   const key = String(value).trim().toLowerCase()
-  if (Object.prototype.hasOwnProperty.call(OCR_ENGINE_NAMES, key)) {
-    return OCR_ENGINE_NAMES[key]
+  const engineNumber = ocrEngineNumberForName(key)
+  if (engineNumber !== undefined) {
+    return engineNumber
   }
 
-  const named = OCR_ENGINE_BY_NUMBER[key]
-  if (named) {
+  const validNames = listedOcrEngineNames().map(n => `'${n}'`).join(', ')
+  const named = ocrEngineNameForNumber(key)
+  if (named !== undefined) {
     throw new Error(
-      `${where}: {engine: ${JSON.stringify(value)}} — engine NUMBERS are classic-macro syntax. A JS script names its reader: {engine: '${named}'}. Valid: ${OCR_ENGINE_LIST}`
+      `${where}: {engine: ${JSON.stringify(value)}} — engine NUMBERS are classic-macro syntax. A JS script names its reader: {engine: '${named}'}. Valid: ${validNames}`
     )
   }
-  throw new Error(`${where}: unknown OCR engine ${JSON.stringify(value)}. Valid: ${OCR_ENGINE_LIST}`)
+  throw new Error(`${where}: unknown OCR engine ${JSON.stringify(value)}. Valid: ${validNames}`)
 }
 
 // ---------------------------------------------------------------------------
@@ -4788,7 +4773,7 @@ async function ocrReadText (args) {
     if (resolved.missingFrom) {
       throw new Error(`uiv.ocr.read: image '${resolved.fileName}' is not stored — looked in ${resolved.missingFrom.map(s => s.label).join(' and ')}. uiv.shot.viewport/page/element/desktop capture one; uiv.files.list() shows what exists`)
     }
-    const stored = await resolved.fileStore.get().read(resolved.fileName, 'DataURL')
+    const stored = await getStorageManager().getStorageForTarget(resolved.fileStore.storageTarget).read(resolved.fileName, 'DataURL')
     const imageDataUrl = rect ? await subImage(stored, rect) : stored
     const { response } = await getOcrResponse({
       ocrApiTimeout: config.ocr.apiTimeout,
@@ -4899,8 +4884,8 @@ function parsedResultsToText (response) {
 // rather than settling for the bad read.
 function ocrSpaceUpgradeNote () {
   const cfg = store.getState().config || {}
-  if ([1, 2, 3].includes(cfg.ocrEngine)) return '' // already reading with OCR.Space
-  const osLocalOcr = `{engine: '${OS_LOCAL_OCR_NAME}'}`
+  if (ocrEngineReader(cfg.ocrEngine) === 'ocrSpace') return '' // already reading with OCR.Space
+  const osLocalOcr = `{engine: '${osLocalOcrEngineName()}'}`
   const xmoduleHint = cfg.ocrEngine == 99
     ? ''
     : ` If the Desktop Automation XModule is installed, retry with ${osLocalOcr} (the OS reader) — it reads native UI and screenshots far better than the cross-platform 'builtin' engine.`
@@ -5031,21 +5016,13 @@ async function textWriteRaw (name, text) {
 // back a name and uiv.files.remove(name) takes it, with the caller never
 // working out which kind of file it was; making vision images the one case
 // that needs a flag would have broken exactly the verb that motivated this.
-// Screenshots is probed first, so a collision keeps resolving the way it
-// always did for callers that never knew Vision existed.
-const FILE_STORES = [
-  { id: 'csv', ext: /\.(csv|txt)$/i, defaultExt: '.txt', label: 'the CSV/TXT tab', get: () => getStorageManager().getCSVStorage(), refresh: () => act.listCSV() },
-  { id: 'screenshots', ext: /\.png$/i, defaultExt: '.png', label: 'the Screenshots tab', get: () => getStorageManager().getScreenshotStorage(), refresh: () => act.listScreenshots() },
-  { id: 'vision', ext: /\.png$/i, defaultExt: '.png', label: 'the Vision tab', get: () => getStorageManager().getVisionStorage(), refresh: () => act.listVisions() }
-]
-
-const STORE_IDS = FILE_STORES.map(s => s.id)
+const STORE_IDS = RESOURCE_FILE_STORES.map(s => s.id)
 
 // every store whose extension matches — one for .csv/.txt, two for .png
-const fileStoresFor = (fileName) => FILE_STORES.filter(s => s.ext.test(fileName))
+const fileStoresFor = (fileName) => RESOURCE_FILE_STORES.filter(s => s.ext.test(fileName))
 
 const storeById = (id, fn) => {
-  const hit = FILE_STORES.find(s => s.id === id)
+  const hit = RESOURCE_FILE_STORES.find(s => s.id === id)
   if (!hit) {
     throw new Error(`${fn}: unknown {store: '${id}'} — the stores are ${STORE_IDS.map(s => `'${s}'`).join(', ')} ('vision' holds the images uiv.findImage matches, 'screenshots' the captures)`)
   }
@@ -5083,7 +5060,7 @@ async function resolveStoredFile (name, fn, soft, storeId) {
   if (candidates.length > 1) {
     const hits = []
     for (const s of candidates) {
-      if (await s.get().exists(n)) hits.push(s)
+      if (await getStorageManager().getStorageForTarget(s.storageTarget).exists(n)) hits.push(s)
     }
     if (hits.length === 1) return { fileName: n, fileStore: hits[0] }
     if (hits.length > 1) {
@@ -5106,12 +5083,12 @@ async function resolveStoredFile (name, fn, soft, storeId) {
   for (const ext of ['.txt', '.csv', '.png']) {
     const candidate = n + ext
     for (const fileStore of fileStoresFor(candidate)) {
-      if (await fileStore.get().exists(candidate)) return { fileName: candidate, fileStore }
+      if (await getStorageManager().getStorageForTarget(fileStore.storageTarget).exists(candidate)) return { fileName: candidate, fileStore }
     }
   }
   // nothing matched — fall back to the .txt default so the caller reports one
   // concrete missing name instead of four maybes
-  return soft ? null : { fileName: `${n}.txt`, fileStore: FILE_STORES[0] }
+  return soft ? null : { fileName: `${n}.txt`, fileStore: RESOURCE_FILE_STORES[0] }
 }
 
 // ---------------------------------------------------------------------------
@@ -7255,7 +7232,7 @@ async function dispatchBridgeInner (op, args) {
       // give, and {store} is honoured. The resolved tab rides along in the
       // command's own fields — no classic-syntax token for it to get wrong.
       const { fileName, fileStore, missingFrom } = await resolveStoredFile(args.name, 'uiv.files.exportToDownloads', false, args.store)
-      if (!(await fileStore.get().exists(fileName))) {
+      if (!(await getStorageManager().getStorageForTarget(fileStore.storageTarget).exists(fileName))) {
         const where = missingFrom ? ` (looked in ${missingFrom.map(s => s.label).join(' and ')})` : ''
         throw new Error(`uiv.files.exportToDownloads: '${fileName}' does not exist${where} — uiv.files.list() shows what is there, uiv.files.exists('${fileName}') tests without throwing`)
       }
@@ -7554,8 +7531,8 @@ async function dispatchBridgeInner (op, args) {
       // every store, one flat list of FILE names — folders are entries too
       // (Entry carries isDirectory), and a folder is not something the other
       // uiv.files verbs can act on. {store} narrows it to one tab.
-      const stores = args.store ? [storeById(args.store, 'uiv.files.list')] : FILE_STORES
-      const lists = await Promise.all(stores.map(s => s.get().list()))
+      const stores = args.store ? [storeById(args.store, 'uiv.files.list')] : RESOURCE_FILE_STORES
+      const lists = await Promise.all(stores.map(s => getStorageManager().getStorageForTarget(s.storageTarget).list()))
       const names = lists.reduce((all, files) => {
         return all.concat((files || []).filter(f => !f.isDirectory).map(f => f.name))
       }, [])
@@ -7566,20 +7543,20 @@ async function dispatchBridgeInner (op, args) {
 
     case 'filesExists': {
       const hit = await resolveStoredFile(args.name, 'uiv.files.exists', true, args.store)
-      return asValue(hit ? await hit.fileStore.get().exists(hit.fileName) : false)
+      return asValue(hit ? await getStorageManager().getStorageForTarget(hit.fileStore.storageTarget).exists(hit.fileName) : false)
     }
 
     case 'filesRemove': {
       const { fileName, fileStore, missingFrom } = await resolveStoredFile(args.name, 'uiv.files.remove', false, args.store)
-      if (!(await fileStore.get().exists(fileName))) {
+      if (!(await getStorageManager().getStorageForTarget(fileStore.storageTarget).exists(fileName))) {
         const where = missingFrom ? ` (looked in ${missingFrom.map(s => s.label).join(' and ')})` : ''
         throw new Error(`uiv.files.remove: '${fileName}' does not exist${where} — uiv.files.list() shows what is there, uiv.files.exists('${fileName}') tests without throwing`)
       }
       // awaited, unlike the classic #DeleteAfterExport, which fires the remove
       // and returns: a script that deletes a file and asks for it on the next
       // line must not still find it
-      await fileStore.get().remove(fileName)
-      store.dispatch(fileStore.refresh())
+      await getStorageManager().getStorageForTarget(fileStore.storageTarget).remove(fileName)
+      store.dispatch(act.listStorageTargetFiles(fileStore.storageTarget))
       return asValue(fileName)
     }
 
@@ -7627,7 +7604,7 @@ async function textSearchOnce (args) {
     if (resolved.missingFrom) {
       throw new Error(`uiv.ocr.findText: image '${resolved.fileName}' is not stored — looked in ${resolved.missingFrom.map(s => s.label).join(' and ')}. uiv.shot.viewport/page/element/desktop capture one; uiv.files.list() shows what exists`)
     }
-    const stored = await resolved.fileStore.get().read(resolved.fileName, 'DataURL')
+    const stored = await getStorageManager().getStorageForTarget(resolved.fileStore.storageTarget).read(resolved.fileName, 'DataURL')
     const imageDataUrl = rect ? await subImage(stored, rect) : stored
     const { response } = await getOcrResponse({
       ocrApiTimeout: config.ocr.apiTimeout,
@@ -8368,12 +8345,7 @@ export async function runScript (code, opts = {}) {
       const cfg = store.getState().config
       getVarsInstance().set({
         '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-        '!OS': (() => {
-          const ua = window.navigator.userAgent
-          if (/windows/i.test(ua)) return 'windows'
-          if (/mac/i.test(ua)) return 'mac'
-          return 'linux'
-        })(),
+        '!OS': currentDesktopOs(),
         '!TIMEOUT_PAGELOAD': parseFloat(cfg.timeoutPageLoad),
         '!TIMEOUT_WAIT': parseFloat(cfg.timeoutElement),
         '!TIMEOUT_MACRO': parseFloat(cfg.timeoutMacro),
@@ -8686,7 +8658,7 @@ export async function runScript (code, opts = {}) {
     const src = editing.meta && editing.meta.src
     const macroId = opts.macroId || (src && src.id)
     if (macroId && (opts.macroId || typeof editing.script === 'string') && error !== 'Script stopped') {
-      store.dispatch(act.updateMacroPlayStatus(macroId, ok ? MacroResultStatus.Success : MacroResultStatus.Error))
+      store.dispatch(act.updateMacroExtra(macroId, { status: ok ? MacroResultStatus.Success : MacroResultStatus.Error }))
     }
   } catch (e) { /* badge is best-effort */ }
 

@@ -12,19 +12,13 @@ import CONFIG from '@/config'
 import * as actions from '@/actions'
 import { Actions, Actions as simpleActions } from '@/actions/simple_actions'
 import { isCVTypeForDesktop } from '@/common/cv_utils'
+import { currentDesktopOs, currentDesktopOsName, DesktopOs } from '@/common/ts_utils'
 import { cn } from '@/common/utils'
 import { ocrViewport, isXModuleOcrAvailable } from '@/modules/ocr'
 import { store } from '@/redux'
-import { isOcrSpaceFreeKey, testOcrSpaceAPIKey, installedLocalOcrLanguages } from '@/services/ocr'
+import { isOcrSpaceFreeKey, testOcrSpaceAPIKey, installedLocalOcrLanguages, ocrEngineNameForNumber, ocrEngineReader, isOcrEngineNumber, describeOcrEngineNumbers } from '@/services/ocr'
 import { ocrLanguageOptions } from '@/services/ocr/languages'
 import { State } from '@/reducers/state'
-
-const OSType = (() => {
-  const ua = window.navigator.userAgent
-  if (/windows/i.test(ua)) return 'windows'
-  if (/mac/i.test(ua)) return 'mac'
-  return 'linux'
-})()
 
 interface OcrTabProps {
   config: { [key: string]: any }
@@ -40,6 +34,85 @@ interface OcrTabState {
   // null = still probing
   xmoduleInstalled: boolean | null
 }
+
+// One engine radio in the OCR settings tab: the classic engine number it
+// selects, the desktop OS hiding it (absent: shown on every OS), and its
+// label built from that number and the engine name a JS script writes for
+// it; labels naming no number leave the number parameter unread
+interface EngineRadio {
+  engineNumber: number
+  hiddenOnDesktopOs?: DesktopOs
+  renderLabel: (engineNumber: number, engineName: string | undefined) => React.ReactNode
+}
+
+/**
+ * Return the given engine radios after confirming each selects a classic OCR
+ * engine; throw naming the first radio whose number selects none.
+ */
+function requireKnownEngineRadios (radios: readonly EngineRadio[]): readonly EngineRadio[] {
+  const unknownRadio = radios.find((radio) => !isOcrEngineNumber(radio.engineNumber))
+
+  if (unknownRadio !== undefined) {
+    throw new Error(
+      `OCR settings engine radio number ${unknownRadio.engineNumber} selects no classic OCR engine; ` +
+      `expected one of ${describeOcrEngineNumbers()}`
+    )
+  }
+  return radios
+}
+
+/**
+ * Render an OCR.Space engine radio label naming its engine number and the
+ * engine name a JS script writes for it.
+ */
+const renderOcrSpaceRadioLabel = (engineNumber: number, engineName: string | undefined): React.ReactNode => (
+  <>OCR.Space, Engine{engineNumber} (ID &ldquo;{engineName}&rdquo;)</>
+)
+
+// Local OCR engine radios, in display order
+const LOCAL_ENGINE_RADIOS = requireKnownEngineRadios([
+  // id 98, {engine: 'builtin'} in JS scripts: the ocrs engine in
+  // the native app — the SAME recognition on every OS.
+  {
+    engineNumber: 98,
+    renderLabel: (_engineNumber, engineName) => <>Built-in Cross-Platform OCR (ID &ldquo;{engineName}&rdquo;)</>
+  },
+  // id 99: the OS reader (Windows.Media.Ocr / Apple Vision).
+  // On Linux there is no separate OS reader — both ids run the
+  // cross-platform engine, so only one local option is shown.
+  {
+    engineNumber: 99,
+    hiddenOnDesktopOs: 'linux',
+    renderLabel: (_engineNumber, engineName) => (
+      <>Built-in local {currentDesktopOsName()} OCR (ID &ldquo;{engineName}&rdquo;)</>
+    )
+  }
+])
+
+// Cloud OCR engine radios, in display order; engine 1 has no radio, since
+// componentDidMount moves a stored engine 1 to engine 2
+const CLOUD_ENGINE_RADIOS = requireKnownEngineRadios([
+  { engineNumber: 2, renderLabel: renderOcrSpaceRadioLabel },
+  { engineNumber: 3, renderLabel: renderOcrSpaceRadioLabel },
+  // id 90, {engine: 'aiprovider'}: the configured AI provider as
+  // OCR engine — like using ai.ask for OCR, but integrated with
+  // findText & Co the way OCR.Space is (proxy task: 'aiocr').
+  {
+    engineNumber: 90,
+    renderLabel: (_engineNumber, engineName) => (
+      <>
+        Use{' '}
+        <a
+          href="#ai"
+          onClick={e => { e.preventDefault(); e.stopPropagation(); window.location.hash = 'ai' }}
+        >
+          AI Provider
+        </a>
+        {' '}(ID &ldquo;{engineName}&rdquo;)
+      </>
+    )
+  }
+])
 
 class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
   state: OcrTabState = {
@@ -133,8 +206,27 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
     })
   }
 
+  /**
+   * Render one radio per engine radio this desktop OS shows, in table order,
+   * each selecting its engine number and labelled with that engine's name.
+   */
+  renderEngineRadios (radios: readonly EngineRadio[]): JSX.Element[] {
+    return radios
+      .filter((radio) => radio.hiddenOnDesktopOs !== currentDesktopOs())
+      .map((radio) => (
+        <Radio
+          key={radio.engineNumber}
+          value={String(radio.engineNumber)}
+          onClick={() => this.onChangeDefaultOCREngine(String(radio.engineNumber))}
+        >
+          {radio.renderLabel(radio.engineNumber, ocrEngineNameForNumber(radio.engineNumber))}
+        </Radio>
+      ))
+  }
+
   render () {
     const { config } = this.props
+    const engineReader = ocrEngineReader(config.ocrEngine)
     const onConfigChange = this.onConfigChange
 
     const paneClass = cn('ocr-pane', {
@@ -172,21 +264,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
             style={{ marginLeft: '5%' }}
             value={'' + config.ocrEngine}
           >
-            {/* id 98, {engine: 'builtin'} in JS scripts: the ocrs engine in
-                the native app — the SAME recognition on every OS. */}
-            <Radio value="98" onClick={() => this.onChangeDefaultOCREngine('98')}>
-              Built-in Cross-Platform OCR (ID &ldquo;builtin&rdquo;)
-            </Radio>
-            {/* id 99: the OS reader (Windows.Media.Ocr / Apple Vision).
-                On Linux there is no separate OS reader — both ids run the
-                cross-platform engine, so only one local option is shown. */}
-            {OSType !== 'linux' ? (
-              <Radio value="99" onClick={() => this.onChangeDefaultOCREngine('99')}>
-                {OSType === 'mac'
-                  ? <>Built-in local macOS OCR (ID &ldquo;builtin_mac&rdquo;)</>
-                  : <>Built-in local Windows OCR (ID &ldquo;builtin_win&rdquo;)</>}
-              </Radio>
-            ) : null}
+            {this.renderEngineRadios(LOCAL_ENGINE_RADIOS)}
           </Radio.Group>
         </div>
         <div className="row">
@@ -199,25 +277,7 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
             style={{ marginLeft: '5%' }}
             value={'' + config.ocrEngine}
           >
-            <Radio value="2" onClick={() => this.onChangeDefaultOCREngine('2')}>
-              OCR.Space, Engine2 (ID &ldquo;ocrspace_engine2&rdquo;)
-            </Radio>
-            <Radio value="3" onClick={() => this.onChangeDefaultOCREngine('3')}>
-              OCR.Space, Engine3 (ID &ldquo;ocrspace_engine3&rdquo;)
-            </Radio>
-            {/* id 90, {engine: 'aiprovider'}: the configured AI provider as
-                OCR engine — like using ai.ask for OCR, but integrated with
-                findText & Co the way OCR.Space is (proxy task: 'aiocr'). */}
-            <Radio value="90" onClick={() => this.onChangeDefaultOCREngine('90')}>
-              Use{' '}
-              <a
-                href="#ai"
-                onClick={e => { e.preventDefault(); e.stopPropagation(); window.location.hash = 'ai' }}
-              >
-                AI Provider
-              </a>
-              {' '}(ID &ldquo;aiprovider&rdquo;)
-            </Radio>
+            {this.renderEngineRadios(CLOUD_ENGINE_RADIOS)}
           </Radio.Group>
           <div>
             <span className="label-text">OCR.Space OCR API Key:</span>
@@ -225,13 +285,13 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
               type="text"
               style={{ width: '120px' }}
               value={this.state.userEnteredOCRAPIKey}
-              disabled={![2, 3].includes(config.ocrEngine)}
+              disabled={engineReader !== 'ocrSpace'}
               onChange={(e) => this.setState({ userEnteredOCRAPIKey: e.target.value })}
             />
             <Button
               type="primary"
               style={{ marginLeft: '8px' }}
-              disabled={![2, 3].includes(config.ocrEngine)}
+              disabled={engineReader !== 'ocrSpace'}
               onClick={this.onTestOcrApiKey}
             >
               Test
@@ -253,9 +313,9 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
               value={config.ocrLanguage}
               disabled={
                 // engine 2 and the AI provider auto-detect the language;
-                // the local readers (98/99) work with no OCR.Space account
-                config.ocrEngine === 2 || config.ocrEngine === 90 ||
-                (config.ocrMode === 'disabled' && ![98, 99].includes(config.ocrEngine))
+                // the local readers work with no OCR.Space account
+                config.ocrEngine === 2 || engineReader === 'aiProvider' ||
+                (config.ocrMode === 'disabled' && engineReader !== 'local')
               }
               onChange={(val) => onConfigChange('ocrLanguage', val)}
             >
@@ -280,9 +340,10 @@ class OcrTab extends React.Component<OcrTabProps, OcrTabState> {
               type="primary"
               loading={this.state.testingOcrAPI}
               disabled={
-                // only the OCR.Space engines need the account/key
+                // every engine but the local readers and the AI provider,
+                // an unlisted number included, needs the account/key
                 config.ocrMode === 'disabled' &&
-                ![90, 98, 99].includes(config.ocrEngine)
+                engineReader !== 'local' && engineReader !== 'aiProvider'
               }
               onClick={() => {
                 this.setState({ testingOcrAPI: true })

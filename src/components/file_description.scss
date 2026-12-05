@@ -1,0 +1,12 @@
+// Show a file's description after its name as one muted line that ends in an
+// ellipsis when the row is too narrow
+.file-description {
+  display: inline-block;
+  max-width: 60%;
+  margin-left: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  opacity: 0.6;
+}

@@ -1,8 +1,10 @@
 import React from 'react'
 import { LazyImage } from '@/components/lazy_image'
-import { getStorageManager } from '@/services/storage'
+import { getStorageManager, StorageTarget } from '@/services/storage'
+import { FileDescription } from '@/components/file_description'
 
 export type Screenshot = {
+  id: string;
   name: string;
   url: string;
   createTime: Date;
@@ -23,6 +25,7 @@ export class ScreenshotList extends React.PureComponent<ScreenshotListProps> {
           <li key={ss.createTime + '_' + ss.createTime}>
             <span className="timestamp">
               {ss.createTime && ss.createTime.toLocaleString()} - <span className="filename">{decodeURIComponent(ss.name)}</span>
+              <FileDescription target={StorageTarget.Screenshot} id={ss.id} />
             </span>
             <a
               href="#"

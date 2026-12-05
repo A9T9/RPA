@@ -16,6 +16,7 @@ import { captureScreenShot } from '@/modules/helper'
 import { getMacroFileNodeList } from '@/recomputed'
 import { store } from '@/redux'
 import { getStorageManager } from '@/services/storage'
+import { describeOcrEngineNumbers, isOcrEngineNumber } from '@/services/ocr'
 import { DEFAULT_MACRO_AGENT_SYSTEM_PROMPT } from '@/services/ai/macro_agent/service'
 import { getChatForBridge } from '@/containers/sidepanel/components/ai_chat/bridge_hook'
 import { isDevTestBrowser } from './detect'
@@ -68,8 +69,8 @@ class McpBridgeClient {
   // user's bridge, but on a dev rig it is pure friction. 'development'
   // installType = unpacked/temporarily-loaded extension (Chrome for
   // Testing rigs, web-ext, load-unpacked), and a Firefox version with a
-  // 'b' suffix = Developer Edition / Beta channel. Regular store installs
-  // in end-user browsers keep requiring the token.
+  // 'b' suffix = Developer Edition / Beta channel. Regular store or signed
+  // installs in end-user browsers keep requiring the token.
   private devBrowser = false
   private currentCallId: string | null = null
   // MCP client behind the bridge, from hello_ok (null on pre-1.7.9 bridges)
@@ -677,6 +678,10 @@ class McpBridgeClient {
             reply({ text: 'Error: the AI Chat pane did not mount — is the side panel open?', isError: true })
             break
           }
+          if (chat.access() !== 'owner') {
+            reply({ text: 'Error: this chat is read-only here because another tab owns it. Open another chat from History in this panel, or close the owner tab.', isError: true })
+            break
+          }
           const wantsNewChat = !!(call.args && call.args.new_chat)
           if (chat.running() && !wantsNewChat) {
             reply({ text: 'Error: a chat run is already in progress — poll get_chat until running:false, or pass new_chat:true to abandon it.', isError: true })
@@ -805,8 +810,8 @@ class McpBridgeClient {
           }
           if (a.ocr_engine !== undefined) {
             const n = Number(a.ocr_engine)
-            if (![1, 2, 3, 90, 98, 99].includes(n)) {
-              reply({ text: `Error: ocr_engine must be one of 1, 2, 3 (OCR.Space), 90 (AI provider), 98 (built-in cross-platform), 99 (OS reader), got "${a.ocr_engine}".`, isError: true })
+            if (!isOcrEngineNumber(n)) {
+              reply({ text: `Error: ocr_engine must be one of ${describeOcrEngineNumbers()}, got "${a.ocr_engine}".`, isError: true })
               break
             }
             upd.ocrEngine = n
