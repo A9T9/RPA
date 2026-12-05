@@ -15,10 +15,21 @@ import {
   WordPosition
 } from './types'
 import { withTimeout, dataURItoBlob } from '../../common/utils';
-import { or, retry, safeUpdateIn } from '../../common/ts_utils'
+import { isMac, or, retry, safeUpdateIn } from '../../common/ts_utils'
+import { Point, Rect, Size } from '../../common/types'
 import { getNativeFileSystemAPI } from '../filesystem'
 import { getXModule2API } from '../xmodules2/native'
 import { base64 } from '../../common/base64'
+
+// One classic OCR engine: the number Settings and classic macros store, the
+// names a JS script writes for it (listed in errors), the names still
+// accepted but left unlisted, and whether it reads through OCR.Space
+interface OcrEngineRow {
+  number: number
+  names: readonly string[]
+  deprecatedNames: readonly string[]
+  ocrSpace: boolean
+}
 
 
 export type RunOCROptions = {
@@ -64,11 +75,81 @@ const OCR_LANGUAGE_TAGS: Record<string, string> = {
   ara: 'ar-SA'
 }
 
+// OS reader engine names by desktop OS, Windows first as error messages list
+// them; Linux runs the cross-platform engine under either name
+const OS_LOCAL_OCR_ENGINE_NAMES = { windows: 'builtin_win', mac: 'builtin_mac' } as const
+
+// Classic OCR engines, in the order error messages list their names
+const OCR_ENGINE_ROWS: readonly OcrEngineRow[] = [
+  // cross-platform ocrs in the XModule host, the same recognition on every
+  // OS; 'javascript' names the removed Tesseract engine
+  { number: 98, names: ['builtin'], deprecatedNames: ['javascript'], ocrSpace: false },
+  // OS reader: Windows.Media.Ocr or Apple Vision
+  { number: 99, names: Object.values(OS_LOCAL_OCR_ENGINE_NAMES), deprecatedNames: ['xmodule'], ocrSpace: false },
+  // the configured AI provider as OCR engine (task 'aiocr')
+  { number: 90, names: ['aiprovider'], deprecatedNames: [], ocrSpace: false },
+  { number: 1, names: ['ocrspace_engine1'], deprecatedNames: [], ocrSpace: true },
+  { number: 2, names: ['ocrspace_engine2'], deprecatedNames: [], ocrSpace: true },
+  { number: 3, names: ['ocrspace_engine3'], deprecatedNames: [], ocrSpace: true }
+]
+
 // BCP-47 tag for an OCR.space language code — what the OS engines (and the
 // host's wait_for_text) take. undefined for unknown codes: the host then
 // uses its default (user-profile languages / ocrs' Latin models).
 export const ocrLanguageTag = (code?: string): string | undefined =>
   OCR_LANGUAGE_TAGS[String(code || '').toLowerCase()]
+
+/**
+ * Return the engine name of the OS OCR reader that engine number 99 selects:
+ * 'builtin_mac' (Apple Vision) on macOS, else 'builtin_win'
+ * (Windows.Media.Ocr; on Linux both local ids run the cross-platform engine).
+ */
+export const osLocalOcrEngineName = (): (typeof OS_LOCAL_OCR_ENGINE_NAMES)[keyof typeof OS_LOCAL_OCR_ENGINE_NAMES] =>
+  isMac() ? OS_LOCAL_OCR_ENGINE_NAMES.mac : OS_LOCAL_OCR_ENGINE_NAMES.windows
+
+/**
+ * Return the engine name a classic OCR engine number selects (the OS reader's
+ * name for 99), or undefined when no engine holds that number. The number may
+ * arrive as a string key, eg a macro's '99'.
+ */
+export const ocrEngineNameForNumber = (engineNumber: string | number): string | undefined => {
+  const row = OCR_ENGINE_ROWS.find((engine) => String(engine.number) === String(engineNumber))
+  const osLocalName = osLocalOcrEngineName()
+  let name: string | undefined
+
+  // The OS reader row answers with this OS's reader name; every other row
+  // holds one name
+  if (row === undefined) {
+    name = undefined
+  } else if (row.names.includes(osLocalName)) {
+    name = osLocalName
+  } else {
+    name = row.names[0]
+  }
+  return name
+}
+
+/**
+ * Return the classic engine number a JS script's engine name selects,
+ * deprecated aliases included, or undefined when no engine holds that name.
+ */
+export const ocrEngineNumberForName = (engineName: string): number | undefined =>
+  OCR_ENGINE_ROWS.find((engine) =>
+    engine.names.includes(engineName) || engine.deprecatedNames.includes(engineName)
+  )?.number
+
+/**
+ * Return the engine names a JS script writes, deprecated aliases excluded,
+ * in listing order.
+ */
+export const listedOcrEngineNames = (): readonly string[] =>
+  OCR_ENGINE_ROWS.flatMap((engine) => engine.names)
+
+/**
+ * Return whether a classic engine number selects an OCR.Space cloud engine.
+ */
+export const isOcrSpaceEngine = (engineNumber: number): boolean =>
+  OCR_ENGINE_ROWS.some((engine) => engine.ocrSpace && engine.number === engineNumber)
 
 // Which OCR.space language codes the local OS OCR can read right now, from
 // the host's ocr_language_list (BCP-47 tags, e.g. Windows: the languages
@@ -199,7 +280,7 @@ export function runOCR (options: RunOCROptions): Promise<any> {
   const recordCloudCall = captureExecutionCloudCall('ocrspace')
   const scaleStr = (options.scale + '').toLowerCase()
   const scale    = ['true', 'false'].indexOf(scaleStr) !== -1 ? scaleStr : 'true'
-  const engine   = [1, 2, 3].indexOf(options.engine || 0) !== -1 ? options.engine : 1
+  const engine   = (options.engine !== undefined && isOcrSpaceEngine(options.engine)) ? options.engine : 1
   const singleRun = (): Promise<OcrResponse> => {
     return options.getApiUrlAndApiKey()
     .then(server => {
@@ -783,9 +864,6 @@ export function allWordsWithPosition (parseResults: OcrParseResult[], excludePos
   return result
 }
 
-type Point  = { x: number, y: number,width: number, height: number }
-type Rect   = { x: number, y: number, width: number, height: number }
-
 export function ocrMatchRect (match: OcrTextSearchMatch): Rect {
   const rectsByLine = match.words.reduce((prev: Record<string, Rect>, cur: OcrPositionedWord) => {
     const key = `${cur.position.pageIndex}_${cur.position.lineIndex}`
@@ -815,7 +893,7 @@ export function ocrMatchRect (match: OcrTextSearchMatch): Rect {
   return widestRect
 }
 
-export function ocrMatchCenter (match: OcrTextSearchMatch): Point {
+export function ocrMatchCenter (match: OcrTextSearchMatch): Point & Size {
   const rect = ocrMatchRect(match)
   
   return {

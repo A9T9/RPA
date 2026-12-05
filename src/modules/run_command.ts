@@ -17,8 +17,10 @@ import { getPlayer } from '@/common/player'
 import { activateTab } from '@/common/tab_utils'
 import {
   compose,
+  currentDesktopOs,
   flatten,
   id,
+  isLinux,
   isMac,
   milliSecondsToStringInSecond,
   parseBoolLike,
@@ -70,7 +72,7 @@ import { parseProxyUrl, setProxy } from '@/services/proxy'
 import { ProxyScheme } from '@/services/proxy/types'
 import { getStorageManager } from '@/services/storage'
 import { visionLocate, visionPrompt } from '@/services/ai/vision_prompt/service'
-import { getAIProviderConfig, normalizeApiKey } from '@/services/ai/computer_use/service'
+import { AIProviderConfig, getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { getXFile } from '@/services/xmodules/xfile'
 import { getXLocal } from '@/services/xmodules/xlocal'
 import { getNativeXYAPI, getLastMouseEventError, MouseButton, MouseEventType } from '@/services/xy'
@@ -109,7 +111,8 @@ import {
   replaceEscapedChar,
   captureImage,
   captureScreenShot,
-  desktopCaptureDisplayOrigin
+  desktopCaptureClickScale,
+  desktopCaptureToClickPoint
 } from './helper'
 import { getDesktopCaptureHint } from '@/services/desktop_dip'
 import { showDesktopBorder, hideDesktopBorder, showDesktopMatchMarksDip, showDesktopInputCue, showDesktopTypeCue, DesktopCueKind } from '@/services/desktop_border'
@@ -298,20 +301,20 @@ export const askBackgroundToRunCommand = async ({
 //
 // They used to construct AnthropicService directly, so every non-Anthropic
 // user got "No Anthropic API key" for a job any vision-capable model can do.
-const useAnthropicVision = (): string | null => {
+const useAnthropicVision = (): AIProviderConfig | null => {
   const config = store.getState().config
   const provider = config.aiProvider || 'uivision'
-  const apiKey = normalizeApiKey(config.anthropicAPIKey || '')
 
-  // an explicit Anthropic setup, or a stored key with no provider chosen yet
+  // an explicit Anthropic setup
   if (provider === 'anthropic') {
-    if (!apiKey) {
+    const providerConfig = getAIProviderConfig()
+    if (!providerConfig.apiKey) {
       throw new Error(
         'E351: The AI provider is set to Anthropic but no Anthropic API key is entered. ' +
         'Add the key in Settings > AI, or pick a different provider there.'
       )
     }
-    return apiKey
+    return providerConfig
   }
 
   return null
@@ -1698,7 +1701,7 @@ const runXMouseKeyboardCommand = (command: any) => {
                           // real position, a constant offset on every shot.
                           // The beacon measurement is absolute; override when
                           // it succeeds. No-op when the beacon cannot be seen.
-                          if (/linux/i.test(window.navigator.userAgent)) {
+                          if (isLinux()) {
                             try {
                               const globalState2 = await getState()
                               const beaconOrigin = await measureViewportOriginViaBeacon(globalState2.tabIds.toPlay)
@@ -2186,17 +2189,10 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
           .then((data) => {
             const { installed } = data
             const text = store.getState().logs.map(renderLog).join('\n')
-            const ua = window.navigator.userAgent
             const path = target.split('path=')[1]
 
-            function os() {
-              if (/windows/i.test(ua)) return 'windows'
-              if (/mac/i.test(ua)) return 'mac'
-              return 'linux'
-            }
-
             if (installed) {
-              let osType = os()
+              let osType = currentDesktopOs()
               runDownloadLog(text, path, osType).then((data) => {
                 log(data)
               })
@@ -2526,7 +2522,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
         throw new Error('target is required')
       }
 
-      const aiPromptAnthropicKey = useAnthropicVision()
+      const aiPromptAnthropicConfig = useAnthropicVision()
 
       return aiPromptGetPromptAndImageArrayBuffers(target)
         .then(({ prompt, mainImageBuffer, searchImageBuffer }) => {
@@ -2537,8 +2533,8 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
 
           // Anthropic keeps its own path (unchanged behaviour); every other
           // provider goes through the OpenAI-compatible one
-          const pResult = aiPromptAnthropicKey
-            ? new AnthropicService(aiPromptAnthropicKey).aiPromptProcessImage(mainImageBuffer, searchImageBuffer, promptText)
+          const pResult = aiPromptAnthropicConfig
+            ? new AnthropicService(aiPromptAnthropicConfig.apiKey, aiPromptAnthropicConfig.baseURL).aiPromptProcessImage(mainImageBuffer, searchImageBuffer, promptText)
             : visionPrompt(mainImageBuffer, searchImageBuffer, promptText)
 
           return pResult
@@ -2652,7 +2648,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
 
             return pImageBuffer
               .then(async (imageBuffer) => {
-                const screenXYAnthropicKey = useAnthropicVision()
+                const screenXYAnthropicConfig = useAnthropicVision()
                 const promptText = target
 
                 store.dispatch(act.addLog('info', 'Calling the AI'))
@@ -2670,7 +2666,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                 // the command by its JS name first (ai.find) — that is what
                 // scripts and the docs say — with the classic aiScreenXY in
                 // brackets for table macros.
-                if (!screenXYAnthropicKey) {
+                if (!screenXYAnthropicConfig) {
                   const providerConfig = getAIProviderConfig()
                   if (providerConfig.provider !== 'uivision') {
                     store.dispatch(act.addLog(
@@ -2683,8 +2679,8 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                   }
                 }
 
-                const pLocate = screenXYAnthropicKey
-                  ? new AnthropicService(screenXYAnthropicKey).aiScreenXYProcessImage(imageBuffer, promptText)
+                const pLocate = screenXYAnthropicConfig
+                  ? new AnthropicService(screenXYAnthropicConfig.apiKey, screenXYAnthropicConfig.baseURL).aiScreenXYProcessImage(imageBuffer, promptText)
                   : visionLocate(imageBuffer, promptText)
 
                 return pLocate
@@ -2701,43 +2697,34 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                     // PAGE (uiv.evaluate('return innerWidth')) — window here is the
                     // side panel's window, and comparing against it produced a
                     // confident, meaningless "MISMATCH".
-                    // captureScale = captured pixels per screen point, MEASURED
-                    // off the shot rather than assumed from devicePixelRatio
-                    // (which also moves with browser zoom, while the screen
-                    // capture does not).
-                    let captureScale = 1
+                    // captureWidth = captured pixels across, MEASURED off the
+                    // shot so the Windows and macOS desktop click scale is not
+                    // assumed from devicePixelRatio (which also moves with
+                    // browser zoom, while the screen capture does not). A shot
+                    // that cannot be read keeps the screen's own width, a
+                    // click scale of 1 there.
+                    let captureWidth = screen.width
                     try {
                       const { Jimp } = await import('jimp')
                       const shot = await Jimp.read(imageBuffer as any)
 
-                      if (isDesktop && screen.width > 0) {
-                        captureScale = shot.bitmap.width / screen.width
-                      }
+                      captureWidth = shot.bitmap.width
 
                       store.dispatch(act.addLog(
                         'info',
                         `aiScreenXY frame: screenshot ${shot.bitmap.width}x${shot.bitmap.height} px, dpr ${window.devicePixelRatio}` +
                         (isDesktop
-                          ? `, screen ${screen.width}x${screen.height} pt, capture scale ${captureScale.toFixed(2)}`
+                          ? `, screen ${screen.width}x${screen.height} pt, click scale ${desktopCaptureClickScale(captureWidth).toFixed(2)}`
                           : '') +
                         `. Coordinates are in THIS space — compare with the page's own innerWidth/innerHeight.`
                       ))
                     } catch (e) { /* diagnostic only */ }
 
-                    // The model answers in CAPTURE pixels. On Linux the
-                    // portal capture is PHYSICAL screen pixels, but the
-                    // desktop click path multiplies by devicePixelRatio on
-                    // its way to the host (sendDesktopMouseEvent) — so the
-                    // raw answer overshoots by exactly dpr: measured live as
-                    // a uniform 1.25x error on every point by
-                    // Desktop_Ai.Find_ClickAccuracyRange. Pre-divide by dpr
-                    // so the multiply lands back on physical. Windows/Mac
-                    // captures are already DPI-virtualized (captureScale
-                    // above logs 1.00) and need the multiply untouched.
-                    const isLinuxDesktopAnswer = isDesktop && /linux/i.test(window.navigator.userAgent)
-                    const aiDivisor = isLinuxDesktopAnswer ? (window.devicePixelRatio || 1) : 1
-                    const ai1 = (coords[0].x || 0) / aiDivisor
-                    const ai2 = (coords[0].y || 0) / aiDivisor
+                    // The model answers in CAPTURE pixels; a desktop answer
+                    // converts to screen points through
+                    // desktopCaptureToClickPoint below.
+                    const ai1 = coords[0].x || 0
+                    const ai2 = coords[0].y || 0
 
                     let newVars = (() => {
                       vars.set(
@@ -2836,37 +2823,22 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                     // shared with findImage/ocr.findText, and scaling it halved
                     // their already-correct points (0/3 hit in both parts).
                     //
-                    // One MEASURED division on every platform. Windows used to
-                    // multiply by devicePixelRatio instead, on the assumption
-                    // that its desktop capture is in logical pixels and
-                    // captureScale stays 1. That holds only at 100%: at 125%
-                    // the XModule still captures physical pixels (2090px wide
-                    // for a 1672pt screen), so captureScale is 1.25 and the old
-                    // line was wrong twice over — wrong direction, wrong source.
-                    // The error was dpr SQUARED: measured with
-                    // DesktopAi.FindClickAccuracyRange at 125%, every point came
-                    // back at 1.5648x its true position (1.25^2 = 1.5625), which
-                    // threw two of three targets clean out of the window.
-                    // At 100% captureScale is 1, so nothing changes there.
-                    // The capture is of the display the BROWSER is on
-                    // (xmodule2), whose global origin is not (0,0) on a
-                    // multi-monitor arrangement — a display left of the
-                    // primary sits at negative global points. Anchor the
-                    // converted point on that origin; {0,0} everywhere else.
-                    const desktopOrigin = isDesktop
-                      ? await desktopCaptureDisplayOrigin()
-                      : { x: 0, y: 0 }
-                    let ai1ForDesktop = ai1 / captureScale + desktopOrigin.x
-                    let ai2ForDesktop = ai2 / captureScale + desktopOrigin.y
+                    // A desktop answer comes down by the desktop click scale and
+                    // anchors on the captured display's origin; a browser
+                    // answer stays in capture pixels.
+                    const desktopScale = desktopCaptureClickScale(captureWidth)
+                    const { x: ai1ForDesktop, y: ai2ForDesktop } = isDesktop
+                      ? await desktopCaptureToClickPoint(captureWidth, { x: ai1, y: ai2 })
+                      : { x: ai1, y: ai2 }
 
-                    // no longer Mac-only: the division is what every platform
-                    // does now, so the line that explains it has to show up
-                    // wherever the capture is scaled
-                    if (isDesktop && captureScale !== 1) {
+                    // every desktop divides by its click scale, so the line
+                    // that explains it has to show up wherever the capture is
+                    // scaled
+                    if (isDesktop && desktopScale !== 1) {
                       store.dispatch(act.addLog(
                         'info',
                         `ai.find → screen (${Math.round(ai1ForDesktop)}, ${Math.round(ai2ForDesktop)}) pt ` +
-                        `= capture (${Math.round(ai1)}, ${Math.round(ai2)}) px ÷ ${captureScale.toFixed(2)}`
+                        `= capture (${Math.round(ai1)}, ${Math.round(ai2)}) px ÷ ${desktopScale.toFixed(2)}`
                       ))
                     }
 
