@@ -9,7 +9,7 @@ import { isCVTypeForDesktop } from '@/common/cv_utils'
 import { getStorageManager, StorageStrategyType } from '@/services/storage'
 import csIpc from '@/common/ipc/ipc_cs'
 import { getPlayer, Player } from '@/common/player'
-import { milliSecondsToStringInSecond, safeUpdateIn, isMac as isMacOS, isWindows as isWindowsOS, isLinux as isLinuxOS } from '@/common/ts_utils'
+import { milliSecondsToStringInSecond, safeUpdateIn, currentDesktopOs, isMac as isMacOS, isWindows as isWindowsOS, isLinux as isLinuxOS } from '@/common/ts_utils'
 import { getNativeFileSystemAPI } from '@/services/filesystem'
 import { getNativeXYAPI } from '@/services/xy'
 import { findBeaconRect } from '@/services/xy/beacon'
@@ -40,7 +40,7 @@ import { getMacroMonitor } from '@/services/player/monitor/macro_monitor'
 import { hasUnsavedMacro } from '@/recomputed'
 import { store } from '@/redux'
 import { searchVision } from '@/search_vision'
-import { ocrLanguageTag, ocrMatchRect, searchTextInOCRResponse } from '@/services/ocr'
+import { isOcrSpaceEngine, listedOcrEngineNames, ocrEngineNameForNumber, ocrEngineNumberForName, ocrLanguageTag, ocrMatchRect, osLocalOcrEngineName, searchTextInOCRResponse } from '@/services/ocr'
 import { OcrHighlightType } from '@/services/ocr/types'
 import { delayMs, setIn, dataURItoBlob, ensureExtName, cloneSerializableLocalStorage } from '@/common/utils'
 import { subImage } from '@/common/dom_utils'
@@ -795,9 +795,12 @@ uiv.requireAppVersion = function (minimum) {
   return actual;
 };
 
+// Return the focused app's default paste shortcut: Meta+V on macOS, else Control+V.
+uiv.__pasteChord = function () { return uiv.getVar('!OS') === 'mac' ? 'Meta+V' : 'Control+V'; };
+
 uiv.desktop.keyboard.insertText = function (text, opts) {
   opts = opts || {};
-  var chord = opts.chord || (uiv.getVar('!OS') === 'mac' ? 'Meta+V' : 'Control+V');
+  var chord = opts.chord || uiv.__pasteChord();
   var settle = opts.settle === undefined ? 1000 : Number(opts.settle);
   uiv.clipboard.write(text === undefined || text === null ? '' : String(text));
   if (settle > 0) uiv.sleep(settle);
@@ -3871,12 +3874,7 @@ async function startScriptSession (tab) {
     '!WaitForVisible': false,
     '!StringEscape': true,
     '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-    '!OS': (() => {
-      const ua = window.navigator.userAgent
-      if (/windows/i.test(ua)) return 'windows'
-      if (/mac/i.test(ua)) return 'mac'
-      return 'linux'
-    })(),
+    '!OS': currentDesktopOs(),
     ...scriptScopeOverrides // a uiv.setVar'd timeout still wins
   }, true)
 
@@ -4708,21 +4706,6 @@ async function runAiCommand (cmd, promptText) {
 // the state this replaces — and a macro pasted over from the classic side
 // would run with a reader nobody chose. The error names the replacement, so
 // the fix is the next thing you read.
-const OCR_ENGINE_NAMES = {
-  builtin:          98, // cross-platform ocrs in the XModule host — the SAME recognition on every OS
-  javascript:       98, // deprecated alias (the removed Tesseract engine's name)
-  builtin_win:      99, // OS reader: Windows.Media.Ocr
-  builtin_mac:      99, // OS reader: Apple Vision
-  xmodule:          99, // deprecated alias of builtin_win/builtin_mac
-  aiprovider:       90, // the configured AI provider as OCR engine (task 'aiocr')
-  ocrspace_engine1:  1,
-  ocrspace_engine2:  2,
-  ocrspace_engine3:  3
-}
-// the name shown when a caller sends a bare number: the OS-appropriate one
-const OS_LOCAL_OCR_NAME = /mac/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '') ? 'builtin_mac' : 'builtin_win'
-const OCR_ENGINE_BY_NUMBER = { 98: 'builtin', 99: OS_LOCAL_OCR_NAME, 90: 'aiprovider', 1: 'ocrspace_engine1', 2: 'ocrspace_engine2', 3: 'ocrspace_engine3' }
-const OCR_ENGINE_LIST = Object.keys(OCR_ENGINE_NAMES).filter(n => n !== 'javascript' && n !== 'xmodule').map(n => `'${n}'`).join(', ')
 
 // undefined when the caller passed nothing — the difference between "no engine
 // asked for" and "this engine asked for" decides the desktop-scope default
@@ -4731,17 +4714,19 @@ const resolveOcrEngine = (value, where) => {
   if (value === undefined || value === null || value === '') return undefined
 
   const key = String(value).trim().toLowerCase()
-  if (Object.prototype.hasOwnProperty.call(OCR_ENGINE_NAMES, key)) {
-    return OCR_ENGINE_NAMES[key]
+  const engineNumber = ocrEngineNumberForName(key)
+  if (engineNumber !== undefined) {
+    return engineNumber
   }
 
-  const named = OCR_ENGINE_BY_NUMBER[key]
-  if (named) {
+  const validNames = listedOcrEngineNames().map(n => `'${n}'`).join(', ')
+  const named = ocrEngineNameForNumber(key)
+  if (named !== undefined) {
     throw new Error(
-      `${where}: {engine: ${JSON.stringify(value)}} — engine NUMBERS are classic-macro syntax. A JS script names its reader: {engine: '${named}'}. Valid: ${OCR_ENGINE_LIST}`
+      `${where}: {engine: ${JSON.stringify(value)}} — engine NUMBERS are classic-macro syntax. A JS script names its reader: {engine: '${named}'}. Valid: ${validNames}`
     )
   }
-  throw new Error(`${where}: unknown OCR engine ${JSON.stringify(value)}. Valid: ${OCR_ENGINE_LIST}`)
+  throw new Error(`${where}: unknown OCR engine ${JSON.stringify(value)}. Valid: ${validNames}`)
 }
 
 // ---------------------------------------------------------------------------
@@ -4899,8 +4884,8 @@ function parsedResultsToText (response) {
 // rather than settling for the bad read.
 function ocrSpaceUpgradeNote () {
   const cfg = store.getState().config || {}
-  if ([1, 2, 3].includes(cfg.ocrEngine)) return '' // already reading with OCR.Space
-  const osLocalOcr = `{engine: '${OS_LOCAL_OCR_NAME}'}`
+  if (isOcrSpaceEngine(cfg.ocrEngine)) return '' // already reading with OCR.Space
+  const osLocalOcr = `{engine: '${osLocalOcrEngineName()}'}`
   const xmoduleHint = cfg.ocrEngine == 99
     ? ''
     : ` If the Desktop Automation XModule is installed, retry with ${osLocalOcr} (the OS reader) — it reads native UI and screenshots far better than the cross-platform 'builtin' engine.`
@@ -8368,12 +8353,7 @@ export async function runScript (code, opts = {}) {
       const cfg = store.getState().config
       getVarsInstance().set({
         '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-        '!OS': (() => {
-          const ua = window.navigator.userAgent
-          if (/windows/i.test(ua)) return 'windows'
-          if (/mac/i.test(ua)) return 'mac'
-          return 'linux'
-        })(),
+        '!OS': currentDesktopOs(),
         '!TIMEOUT_PAGELOAD': parseFloat(cfg.timeoutPageLoad),
         '!TIMEOUT_WAIT': parseFloat(cfg.timeoutElement),
         '!TIMEOUT_MACRO': parseFloat(cfg.timeoutMacro),

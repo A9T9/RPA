@@ -1,5 +1,6 @@
 import { Rect } from "@/common/types";
 import { scaleRect } from "@/common/dom_utils";
+import { isWindows } from "@/common/ts_utils";
 import { IDevicePixelRatioService } from "../dpr/types";
 import { IViewportRectService } from "./types";
 
@@ -37,7 +38,7 @@ export class ViewportRectService implements IViewportRectService {
       // window.innerHeight is shrinked when you zoom in on page
       const toolbarHeight = window.outerHeight - window.innerHeight * info.zoom
       // Window on Windows has a border, about 8px in width
-      const windowBorder = window.navigator.platform.match(/Win(.)*/ig) ? 8 : 0;
+      const windowBorder = isWindows() ? 8 : 0;
 
       return {
         x: win.screenLeft + windowBorder,

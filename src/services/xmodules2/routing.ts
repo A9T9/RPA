@@ -1,4 +1,5 @@
 import { getXModule2API } from './native'
+import { currentOsKey } from '@/common/ts_utils'
 
 // Since 10.0.151 the xmodule2 native host (Desktop Automation) is the ONLY
 // native backend — the classic XModules generation (FileAccess, RealUser,
@@ -82,16 +83,6 @@ export function xmoduleVersionOutdated (version: string = hostVersion): boolean 
   return !!version && olderThan(version, MIN_XMODULE2_VERSION)
 }
 
-// Download link keyed to the OS, same target the settings install link uses.
-const osKey = (): string => {
-  try {
-    const ua = navigator.userAgent
-    return /windows/i.test(ua) ? 'win' : /macintosh|mac os x/i.test(ua) ? 'mac' : 'linux'
-  } catch (e) {
-    return 'win'
-  }
-}
-
 // Null when the host is current (or unknown); otherwise the full warning
 // line, shared by the run log and any status UI that wants the text form.
 // True when the connected host is known and at least `version`. Gate a call
@@ -106,7 +97,7 @@ export function xmoduleOutdatedWarning (): string | null {
   if (!xmoduleVersionOutdated()) return null
   return `⚠️ UPDATE NEEDED: the installed Ui.Vision for Desktop app is v${hostVersion}, ` +
     `but this extension needs at least v${MIN_XMODULE2_VERSION}. Desktop automation commands may fail ` +
-    `or misbehave until it is updated. Download the latest version: https://go.ui.vision/?help=desktop_${osKey()} ` +
+    `or misbehave until it is updated. Download the latest version: https://go.ui.vision/?help=desktop_${currentOsKey()} ` +
     `(details: Settings > Desktop Automation)`
 }
 
