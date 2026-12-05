@@ -1,8 +1,3 @@
-import { reportUsage } from '@/services/usage'
-import Anthropic from '@anthropic-ai/sdk'
-import { getXModuleVersion } from '@/services/xmodules2/routing'
-
-import Ext from '@/common/web_extension'
 import { store } from '@/redux'
 import csIpc from '@/common/ipc/ipc_cs'
 import { toJSONString } from '@/common/convert_utils'
@@ -10,16 +5,16 @@ import { isFirefox } from '@/common/dom_utils'
 import { isMac, isWindows } from '@/common/ts_utils'
 import { STARTER_SCRIPT } from '@/config/preinstall_js_scripts'
 import { delayMs } from '@/common/utils'
-import { chatCompletionsUrl } from '@/common/uiv_link'
 import { getXModule2API } from '@/services/xmodules2/native'
 import { isXModuleOcrAvailable } from '@/modules/ocr'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import { getAIProviderConfig } from '../computer_use/service'
 import { ensureAllUrlsPermission } from '@/common/firefox_permission'
-import { isFreeTierConsentPending, mapUIVisionFreeTierError, uivInstallHeader } from '../uivision_free_tier'
-import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from '../openai_compatible/reasoning'
+import { isFreeTierConsentPending, mapUIVisionFreeTierError } from '../uivision_free_tier'
 import { ComputerUseMessageType } from '../computer_use/model'
-import { MACRO_AGENT_TOOLS, MacroAgentTools, MacroAgentToolResult, LoggedImage, isUntouchedPreinstallDemo, parseToolCallArgumentsLenient, describeJsonParseError } from './tools'
+import { MACRO_AGENT_TOOLS, MacroAgentTools, LoggedImage, isUntouchedPreinstallDemo } from './tools'
+import { runAnthropic } from './macro_agent_turn_anthropic'
+import { runOpenAICompatible } from './macro_agent_turn_openai_compatible'
 import { MACRO_AGENT_SYSTEM_PROMPT } from '@macro-agent-prompt'
 
 // Agent that builds and fixes Ui.Vision macros from the AI chat tab.
@@ -36,21 +31,9 @@ import { MACRO_AGENT_SYSTEM_PROMPT } from '@macro-agent-prompt'
 // repo), prompt_basic.ts otherwise (public open-source copy, and any build
 // with PUBLIC_BUILD=1 — which is how store releases are made, so the shipped
 // bundle matches the open repo). On the Ui.Vision tier the server serves the
-// full prompt either way via the UIV-PROMPT stub below; own-key providers and
+// full prompt either way via the UIV-PROMPT stub (macro_agent_turn_openai_compatible.ts); own-key providers and
 // the E712 fallback use whatever this build embeds.
 export const DEFAULT_MACRO_AGENT_SYSTEM_PROMPT = MACRO_AGENT_SYSTEM_PROMPT
-
-// Server-served prompt contract version (HANDOVER-server-prompt-extension.md
-// in the uivision-ai-proxy repo). On the Ui.Vision tier with the default
-// prompt, requests carry a "UIV-PROMPT: v<n>" stub instead of the full ~114 KB
-// system prompt and the literal string "UIV-TOOLS" instead of the tool
-// schemas; the proxy expands both from its prompts/ files. Bump the version
-// ONLY when the tool contract or prompt STRUCTURE changes (new/removed tool,
-// changed schema) — wording-only prompt changes are a server-side file edit
-// and need no bump. Release rule: regenerate and deploy the proxy's files
-// (make-prompts.js) BEFORE shipping an extension release that changes
-// DEFAULT_MACRO_AGENT_SYSTEM_PROMPT or MACRO_AGENT_TOOLS.
-const UIV_PROMPT_STUB_VERSION = 1
 
 // effective system prompt: the user's override from Settings > AI, or the
 // default — plus the runtime environment (browser + XModule state), so the
@@ -138,6 +121,14 @@ const detectXModuleStatus = async (): Promise<string> => {
   }
 }
 
+// Model context of one chat: the provider-format history plus the sampling
+// key it was built under, so a chat reopened on another provider or model
+// starts a fresh history the way a provider switch does.
+export interface AgentHistory {
+  samplingKey: string
+  messages: any[]
+}
+
 export interface MacroAgentServiceParams {
   // the optional 4th argument carries a vision image a tool just created, so
   // the chat can show the crop and not just its file name
@@ -149,6 +140,19 @@ export interface MacroAgentServiceParams {
   ) => void
   shouldStop: () => boolean
   captureScreenShotFunction: (opts?: { desktop?: boolean }) => Promise<ArrayBuffer>
+}
+
+// What one provider turn loop reads and extends: the chat history it appends
+// to, the service's callbacks and tools, the loop cap, the system prompt and
+// tool schemas, and whether a newer run or a new chat has orphaned the turn.
+export interface ProviderTurn {
+  messages: any[]
+  params: MacroAgentServiceParams
+  tools: MacroAgentTools
+  maxLoops: number
+  systemPrompt: () => string
+  toolDefs: () => typeof MACRO_AGENT_TOOLS
+  orphaned: () => boolean
 }
 
 export class MacroAgentService {
@@ -176,15 +180,50 @@ export class MacroAgentService {
   }
 
   createNewChat = () => {
-    this.generation++
+    this.abandonTurn()
     this.messages = []
-    // the abandoned turn skips its own unmark (it lost the generation), so
-    // the tab marker is cleared here
+  }
+
+  /** Copy the model context so later turns leave the copy unchanged. */
+  exportHistory = (): AgentHistory => ({
+    samplingKey: this.samplingKey,
+    messages: structuredClone(this.messages)
+  })
+
+  /** Replace the model context with a saved chat's, abandoning the turn in flight. */
+  importHistory = (history: AgentHistory): void => {
+    this.abandonTurn()
+    this.messages = structuredClone(history.messages)
+    this.samplingKey = history.samplingKey
+  }
+
+  // orphan the turn in flight: it loses the generation, so it stops logging
+  // and pushing history; it also skips its own unmark, so the tab marker is
+  // cleared here
+  private abandonTurn = () => {
+    this.generation++
     csIpc.ask('PANEL_AI_TAB_MARK', { marked: false }).catch(() => {})
   }
 
   private getMaxLoops(): number {
     return 50
+  }
+
+  /**
+   * Build the state a provider loop needs for one turn of run generation GEN.
+   * @param gen generation of the run the turn belongs to; createNewChat,
+   *   importHistory and newer runs bump the service's generation past it
+   */
+  private providerTurn(gen: number): ProviderTurn {
+    return {
+      messages: this.messages,
+      params: this.params,
+      tools: this.tools,
+      maxLoops: this.getMaxLoops(),
+      systemPrompt: () => getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable),
+      toolDefs: agentToolDefs,
+      orphaned: () => gen !== this.generation
+    }
   }
 
   // Context the model gets along with the user's request: current macro + last logs
@@ -276,9 +315,9 @@ export class MacroAgentService {
 
     try {
       if (providerConfig.provider === 'anthropic') {
-        await this.runAnthropic(providerConfig.apiKey, providerConfig.model, userText, gen)
+        await runAnthropic(this.providerTurn(gen), providerConfig, userText)
       } else {
-        await this.runOpenAICompatible(providerConfig.baseURL, providerConfig.apiKey, providerConfig.model, userText, providerConfig.label, providerConfig.provider, gen)
+        await runOpenAICompatible(this.providerTurn(gen), providerConfig.baseURL, providerConfig.apiKey, providerConfig.model, userText, providerConfig.label, providerConfig.provider)
       }
     } catch (error: any) {
       // an abandoned turn's failure is nobody's news — surfacing it would put
@@ -307,638 +346,5 @@ export class MacroAgentService {
         csIpc.ask('PANEL_AI_TAB_MARK', { marked: false }).catch(() => {})
       }
     }
-  }
-
-  // ---------------------------------------------------------------- Anthropic
-
-  private runAnthropic = async (apiKey: string, model: string, userText: string, gen: number): Promise<void> => {
-    const anthropic = new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
-
-    const tools = agentToolDefs().map((t) => ({
-      name: t.name,
-      description: t.description,
-      input_schema: t.parameters
-    }))
-
-    this.backfillMissingToolResultsAnthropic()
-    // the backfill may have ended the history on a stub user message, and
-    // Anthropic requires strictly alternating roles — merge instead of
-    // pushing a second consecutive user message
-    const lastMsg: any = this.messages[this.messages.length - 1]
-    if (lastMsg && lastMsg.role === 'user' && Array.isArray(lastMsg.content)) {
-      lastMsg.content.push({ type: 'text', text: userText })
-    } else {
-      this.messages.push({ role: 'user', content: [{ type: 'text', text: userText }] })
-    }
-    this.trimHistoryToBudget()
-    this.pruneOldImages()
-
-    for (let loop = 0; loop < this.getMaxLoops(); loop++) {
-      if (this.params.shouldStop()) return
-
-      // cache the growing history: strip old markers, mark the newest block
-      const messagesWithCache = this.messages.map((m: any) => ({
-        ...m,
-        content: Array.isArray(m.content)
-          ? m.content.map((block: any) => {
-              if (block && typeof block === 'object' && block.cache_control) {
-                const { cache_control, ...rest } = block
-                return rest
-              }
-              return block
-            })
-          : m.content
-      }))
-      const lastMessage = messagesWithCache[messagesWithCache.length - 1]
-      if (lastMessage && Array.isArray(lastMessage.content) && lastMessage.content.length > 0) {
-        const lastIndex = lastMessage.content.length - 1
-        const lastBlock = lastMessage.content[lastIndex]
-        if (lastBlock && typeof lastBlock === 'object') {
-          lastMessage.content[lastIndex] = { ...lastBlock, cache_control: { type: 'ephemeral' } }
-        }
-      }
-
-      this.params.logMessage(`Calling API (Anthropic ${model})`, 'status')
-
-      // 16384, not 4096: a set_macro carrying a real script IS the output.
-      // The 27KB accuracy-range demo is ~8k tokens, so under the old 4096 cap
-      // every faithful refactor truncated at max_tokens — which non-streaming
-      // Anthropic delivers as a tool_use with EMPTY input. Opus retried the
-      // "empty" call ten times before giving up (benchmark T9, 2026-08-13).
-      const response = await anthropic.messages.create({
-        model,
-        max_tokens: 16384,
-        system: [{ type: 'text', text: getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable), cache_control: { type: 'ephemeral' } } as any],
-        tools: tools as any,
-        messages: messagesWithCache
-      })
-
-      // stopped or abandoned while waiting: discard the whole response.
-      // Nothing of it has been pushed yet, so the history stays consistent
-      // (it simply ends at the user message).
-      if (gen !== this.generation || this.params.shouldStop()) return
-
-      const usage: any = (response as any).usage
-      const cachedTokens = usage?.cache_read_input_tokens || 0
-      const cachedText = cachedTokens > 0 ? ` / ${cachedTokens} cached` : ''
-      this.params.logMessage(`API call complete (tokens: ${usage?.input_tokens ?? '?'} in${cachedText} / ${usage?.output_tokens ?? '?'} out)`, 'status')
-
-      if (response.content?.length) reportUsage('ai', 'own-key')
-      this.messages.push({ role: 'assistant', content: response.content })
-
-      for (const block of response.content) {
-        if ((block as any).type === 'text' && (block as any).text) {
-          this.params.logMessage((block as any).text, 'ai')
-        }
-      }
-
-      // A response cut off at the token limit delivers its unfinished
-      // tool_use with empty input — executing that produces a misleading
-      // "requires script" error and the model re-sends the same doomed call.
-      // Name the real problem instead, visibly and to the model.
-      const truncated = (response as any).stop_reason === 'max_tokens'
-      if (truncated) {
-        this.params.logMessage('The response hit the output-token limit — a tool call this turn may have arrived incomplete', 'status')
-      }
-
-      const toolUses = response.content.filter((b: any) => b.type === 'tool_use')
-      if (!toolUses.length) return
-
-      const toolResults: any[] = []
-      for (const toolUse of toolUses as any[]) {
-        if (gen !== this.generation) return
-        // Stop pressed mid-turn: the assistant message with its tool_use
-        // blocks is already in the history, so every id still needs an
-        // answer — an unanswered tool_use poisons the chat permanently
-        // (see backfillMissingToolResults for the OpenAI-side twin).
-        if (this.params.shouldStop()) {
-          toolResults.push({
-            type: 'tool_result',
-            tool_use_id: toolUse.id,
-            content: [{ type: 'text', text: 'Stopped by the user before this tool ran.' }]
-          })
-          continue
-        }
-
-        if (truncated && (!toolUse.input || !Object.keys(toolUse.input).length)) {
-          this.params.logMessage(`${toolUse.name} — arrived empty: the response was cut off at the output-token limit`, 'ai', 'action')
-          toolResults.push({
-            type: 'tool_result',
-            tool_use_id: toolUse.id,
-            content: [{ type: 'text', text: 'This tool call arrived EMPTY — your response hit the output-token limit before the arguments finished, so nothing was executed. Resend the call once; if it truncates again, the payload is too large for one response — send a shorter script (trim comments) or split the change into smaller edits.' }],
-            is_error: true
-          })
-          continue
-        }
-
-        const why = toolUse.input && toolUse.input.why ? String(toolUse.input.why) : ''
-        this.params.logMessage(why ? `${toolUse.name} — ${why}` : toolUse.name, 'ai', 'action')
-        const result: MacroAgentToolResult = await this.tools.execute(toolUse.name, toolUse.input)
-        if (gen !== this.generation) return
-
-        const content: any[] = [{ type: 'text', text: result.text }]
-        if (result.base64Image) {
-          content.push({
-            type: 'image',
-            source: { type: 'base64', media_type: 'image/png', data: result.base64Image }
-          })
-        }
-
-        toolResults.push({
-          type: 'tool_result',
-          tool_use_id: toolUse.id,
-          content,
-          is_error: !!result.isError
-        })
-      }
-
-      this.messages.push({ role: 'user', content: toolResults })
-    }
-
-    this.params.logMessage('E501: AI stopped after 50 loops. Send a follow-up request to continue, or split the task into smaller steps.', 'ai')
-  }
-
-  // A tool call whose result never got pushed poisons the history PERMANENTLY:
-  // this.messages survives the turn (only createNewChat clears it), and the
-  // API rejects every later request with "No tool output found for function
-  // call <id>" — the chat is dead until the user starts a new one. The tool
-  // executor catches its own errors, so the gap needs something else to go
-  // wrong between the assistant push and the tool push (the panel closing
-  // under logMessage, an aborted turn); rare in the wild, but the failure is
-  // terminal, so the history is repaired here instead of guarded there.
-  private backfillMissingToolResults = () => {
-    for (let i = 0; i < this.messages.length; i++) {
-      const m: any = this.messages[i]
-      if (m.role !== 'assistant' || !Array.isArray(m.tool_calls) || !m.tool_calls.length) continue
-
-      // Everything belonging to this assistant turn: the role:"tool" answers
-      // plus the "Image belonging to..." user companions. Providers require
-      // the answers DIRECTLY after the assistant message, so a companion
-      // interleaved between two answers (multi-tool turn whose early tool
-      // returned a screenshot — written by versions before the deferred
-      // image push above) is itself the "No tool output found" poison, even
-      // when nothing is missing. Collect the whole block, then rebuild it
-      // as answers → stubs → companions.
-      const answered = new Set<string>()
-      const results: any[] = []
-      const companions: any[] = []
-      let outOfOrder = false
-      let j = i + 1
-      for (; j < this.messages.length; j++) {
-        const next: any = this.messages[j]
-        if (next.role === 'tool') {
-          if (companions.length) outOfOrder = true
-          answered.add(next.tool_call_id)
-          results.push(next)
-        } else if (this.isToolImageCompanion(next)) {
-          companions.push(next)
-        } else break
-      }
-
-      const missing = m.tool_calls.filter((c: any) => !answered.has(c.id))
-      if (!missing.length && !outOfOrder) continue
-
-      const stubs = missing.map((c: any) => ({
-        role: 'tool',
-        tool_call_id: c.id,
-        content: 'The previous turn ended before this tool ran, so there is no result. Call it again if you still need it.'
-      }))
-      this.messages.splice(i + 1, j - (i + 1), ...results, ...stubs, ...companions)
-    }
-  }
-
-  // the user message that carries a tool result's screenshot (see the
-  // deferred image push in runOpenAICompatible)
-  private isToolImageCompanion = (m: any): boolean =>
-    !!m && m.role === 'user' && Array.isArray(m.content) &&
-    m.content.some((p: any) => p && p.type === 'image_url') &&
-    typeof m.content[0]?.text === 'string' &&
-    m.content[0].text.startsWith('Image belonging to the')
-
-  // A chat that outgrows the model's context dies with a provider 400 and
-  // never recovers ("requested about 1,582,135 tokens ... maximum is
-  // 1,050,000" — the same user hit it twice, Aug 22 proxy logs; nothing
-  // client-side trimmed old turns, and production requests reach p99=342
-  // messages). Chars are the token proxy (~4:1); images are priced flat
-  // because base64 length wildly overstates their token cost. The budget is
-  // far above any healthy conversation — a stop-loss, not a tuner.
-  private static readonly HISTORY_CHAR_BUDGET = 2_000_000 // ~500k tokens
-  private static readonly TRIM_NOTE =
-    '[Note: this chat grew past the context budget, so its OLDEST messages were removed. Ask the user again for anything from that early part you still need.]\n\n'
-
-  private trimHistoryToBudget = () => {
-    const cost = (m: any): number => {
-      let n = 0
-      if (typeof m.content === 'string') n += m.content.length
-      else if (Array.isArray(m.content)) {
-        for (const p of m.content) {
-          if (p && typeof p.text === 'string') n += p.text.length
-          else if (p && (p.type === 'image_url' || p.type === 'image')) n += 4000
-          else n += JSON.stringify(p ?? '').length
-        }
-      }
-      if (m.tool_calls) n += JSON.stringify(m.tool_calls).length
-      return n
-    }
-
-    let total = 0
-    for (const m of this.messages) total += cost(m)
-    if (total <= MacroAgentService.HISTORY_CHAR_BUDGET) return
-
-    // Walk forward dropping cost until under budget, then extend the cut to
-    // the next SAFE boundary: a plain user message — never a role:"tool"
-    // answer, an image companion, or an Anthropic tool_result carrier
-    // (starting the kept history inside a tool exchange is the same protocol
-    // poison the backfills above repair). The system prompt always stays.
-    const first = (this.messages[0] as any)?.role === 'system' ? 1 : 0
-    let cut = first
-    while (cut < this.messages.length - 1 && total > MacroAgentService.HISTORY_CHAR_BUDGET) {
-      total -= cost(this.messages[cut])
-      cut++
-    }
-    const isSafeStart = (m: any): boolean =>
-      !!m && m.role === 'user' && !this.isToolImageCompanion(m) &&
-      !(Array.isArray(m.content) && m.content.some((p: any) => p && p.type === 'tool_result'))
-    while (cut < this.messages.length - 1 && !isSafeStart(this.messages[cut])) cut++
-    if (cut <= first || !isSafeStart(this.messages[cut])) return // nothing safely trimmable
-
-    const removed = cut - first
-    this.messages.splice(first, removed)
-    // the note rides INSIDE the first kept user message — a standalone user
-    // message would break Anthropic's strict role alternation
-    const keep: any = this.messages[first]
-    if (typeof keep.content === 'string') keep.content = MacroAgentService.TRIM_NOTE + keep.content
-    else if (Array.isArray(keep.content)) keep.content = [{ type: 'text', text: MacroAgentService.TRIM_NOTE }, ...keep.content]
-    this.params.logMessage(`Long chat: removed the ${removed} oldest messages to stay under the model context limit`, 'status')
-  }
-
-  // Screenshots pile up and nothing touched them below the 2M-char stop-loss:
-  // 2,571 images in 580 conversations of the 09-09 proxy drop, 1,710 of
-  // 9,301 run results carrying a picture (OPEN-ISSUES 44.7). An old picture is
-  // worthless to the model — the page has moved on — but rides along on every
-  // later request. Pruned in BATCHES on purpose: editing an old message breaks
-  // the provider's prompt cache from that point, so "keep only the last 3" on
-  // every turn would re-bill the whole tail each turn; letting them pile up to
-  // IMAGES_MAX and cutting back to IMAGES_KEEP breaks the cache once per ~5
-  // images. Both history formats: OpenAI image_url parts (the companion user
-  // message) and Anthropic image blocks (inside tool_result content).
-  private static readonly IMAGES_MAX = 8
-  private static readonly IMAGES_KEEP = 3
-  private static readonly IMAGE_STUB =
-    '[screenshot removed — an older turn; the page has changed since. Take a new screenshot or browser_snapshot if you need to see the current state]'
-
-  private pruneOldImages = () => {
-    const isImg = (p: any) => !!p && (p.type === 'image_url' || p.type === 'image')
-    const slots: Array<{ arr: any[], i: number }> = []
-    for (const m of this.messages as any[]) {
-      if (!m || !Array.isArray(m.content)) continue
-      for (let i = 0; i < m.content.length; i++) {
-        const p = m.content[i]
-        if (isImg(p)) slots.push({ arr: m.content, i })
-        else if (p && p.type === 'tool_result' && Array.isArray(p.content)) {
-          for (let j = 0; j < p.content.length; j++) if (isImg(p.content[j])) slots.push({ arr: p.content, i: j })
-        }
-      }
-    }
-    if (slots.length <= MacroAgentService.IMAGES_MAX) return
-    const drop = slots.slice(0, slots.length - MacroAgentService.IMAGES_KEEP)
-    for (const s of drop) s.arr[s.i] = { type: 'text', text: MacroAgentService.IMAGE_STUB }
-    this.params.logMessage(`Long chat: ${drop.length} older screenshots removed from the history (the newest ${MacroAgentService.IMAGES_KEEP} stay)`, 'status')
-  }
-
-  // Anthropic-format twin: tool_use blocks live in assistant content arrays
-  // and their answers are tool_result blocks in the NEXT user message. The
-  // mid-loop abandon path (generation change during a tool run) returns
-  // before the collected results are pushed, and unlike the OpenAI side
-  // there was no repair for that — the dangling tool_use then 400s every
-  // later request of the chat, permanently (Aug 12 field data shows exactly
-  // this failure class staying stuck across an hour of retries).
-  private backfillMissingToolResultsAnthropic = () => {
-    for (let i = 0; i < this.messages.length; i++) {
-      const m: any = this.messages[i]
-      if (m.role !== 'assistant' || !Array.isArray(m.content)) continue
-      const uses = m.content.filter((b: any) => b && b.type === 'tool_use')
-      if (!uses.length) continue
-
-      const next: any = this.messages[i + 1]
-      const nextIsResults =
-        next && next.role === 'user' && Array.isArray(next.content) &&
-        next.content.some((b: any) => b && b.type === 'tool_result')
-      const answered = new Set(
-        nextIsResults
-          ? next.content.filter((b: any) => b && b.type === 'tool_result').map((b: any) => b.tool_use_id)
-          : []
-      )
-      const missing = uses.filter((u: any) => !answered.has(u.id))
-      if (!missing.length) continue
-
-      const stubs = missing.map((u: any) => ({
-        type: 'tool_result',
-        tool_use_id: u.id,
-        content: [{ type: 'text', text: 'The previous turn ended before this tool ran, so there is no result. Call it again if you still need it.' }]
-      }))
-      if (nextIsResults) {
-        // every tool_use must be answered in that SAME user message
-        next.content = [...stubs, ...next.content]
-      } else {
-        this.messages.splice(i + 1, 0, { role: 'user', content: stubs })
-      }
-    }
-  }
-
-  // ------------------------------------------------------- OpenAI-compatible
-
-  private runOpenAICompatible = async (
-    baseURL: string,
-    apiKey: string,
-    model: string,
-    userText: string,
-    providerLabel: string,
-    provider: string,
-    gen: number
-  ): Promise<void> => {
-    const tools = agentToolDefs().map((t) => ({
-      type: 'function',
-      function: { name: t.name, description: t.description, parameters: t.parameters }
-    }))
-
-    // Server-served prompt (see UIV_PROMPT_STUB_VERSION above): only for the
-    // Ui.Vision tier — other providers never contact our proxy — and only with
-    // the DEFAULT prompt: a user override is a deliberate choice and keeps
-    // being sent in full (the proxy never touches a system message that does
-    // not start with "UIV-PROMPT:").
-    // DEV SWITCH (Settings > AI, aiDevLocalPrompt / bridge dev_local_prompt):
-    // send THIS BUILD's prompt instead of the stub, so prompt edits are
-    // testable on the Ui.Vision tier without a proxy deploy. Without it, an
-    // edited local prompt silently runs against the server's OLD copy —
-    // which invalidates benchmark comparisons without any visible sign.
-    const devLocalPrompt = !!store.getState().config.aiDevLocalPrompt
-    const isUiVisionDefaultPrompt =
-      provider === 'uivision' && !devLocalPrompt && !(store.getState().config.aiMacroAgentSystemPrompt || '').trim()
-    if (devLocalPrompt && provider === 'uivision') {
-      this.params.logMessage('DEV: sending the local build\'s prompt (server-served prompt skipped)', 'status')
-    }
-
-    // The history always holds the FULL prompt — the stub is substituted at
-    // request-build time only, so provider switches mid-chat and the E712
-    // retry stay trivial. Everything after the stub's first line (the
-    // Environment sentence) is appended verbatim to the server-side prompt,
-    // keeping the proxy's env-metrics parsing contract intact.
-    const toStub = (full: string): string => {
-      const at = full.lastIndexOf('\n\nEnvironment: ')
-      return `UIV-PROMPT: v${UIV_PROMPT_STUB_VERSION}\n${at < 0 ? '' : full.slice(at + 2)}`
-    }
-
-    const buildRequestBody = (useStub: boolean): any => {
-      const body: any = {
-        model,
-        messages: useStub
-          ? this.messages.map((m, i) => (i === 0 && m.role === 'system' ? { ...m, content: toStub(String(m.content)) } : m))
-          : this.messages,
-        tools: useStub ? 'UIV-TOOLS' : tools,
-        // 16384, not 4096: a set_macro carrying a real script IS the output —
-        // under 4096 a big script truncated mid-arguments, which this path
-        // sees as invalid tool-call JSON (benchmark T9, 2026-08-13)
-        max_tokens: 16384,
-        temperature: 0
-      }
-      // reasoning off for OpenRouter (unified param, only sent there): keeps
-      // thinking tokens from eating the max_tokens budget of long tool calls
-      // and measurably improves rule-following (see openai_compatible/sampling.ts)
-      if (/openrouter\.ai/i.test(baseURL)) body.reasoning = openrouterReasoningParam(model)
-      return body
-    }
-
-    if (this.messages.length === 0) {
-      // Start the conversation with current capabilities; refresh them on subsequent turns too.
-      this.messages.push({ role: 'system', content: getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable) })
-    }
-    if (this.messages[0]?.role === 'system') this.messages[0].content = getSystemPrompt(this.xmoduleStatus, this.localOcrAvailable)
-    this.backfillMissingToolResults()
-    this.messages.push({ role: 'user', content: [{ type: 'text', text: userText }] })
-    this.trimHistoryToBudget()
-    this.pruneOldImages()
-
-    const turnEngine = store.getState().config.uivisionEngine === 'advanced' ? 'advanced' : 'standard'
-    let emptyReplyNudges = 0
-    for (let loop = 0; loop < this.getMaxLoops(); loop++) {
-      if (this.params.shouldStop()) return
-
-      // uivision: the server picks the model — show only the provider label
-      // (startsWith, so "Ui.Vision AI PRO" does not start leaking the
-      // placeholder model name into the chat)
-      this.params.logMessage(providerLabel.startsWith('Ui.Vision AI') ? `Calling API (${providerLabel})` : `Calling API (${providerLabel} ${model})`, 'status')
-
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`
-      headers['X-Title'] = 'Ui.Vision RPA'
-      // device id — our proxy only; on PRO the Bearer header is the account key
-      Object.assign(headers, uivInstallHeader(baseURL))
-      if (provider === 'uivision') headers['X-UIV-Engine'] = turnEngine
-      // the chat writes and fixes macros: it needs instruction-following and
-      // code, not spatial grounding — a different model choice from aiScreenXY
-      headers['X-UIV-Task'] = 'aichat'
-      // build cohort marker (retention.md 9.4) — hint, not a trust boundary
-      headers['X-UIV-Version'] = Ext.runtime.getManifest().version
-      headers['X-UIV-XModule-Version'] = getXModuleVersion()
-
-      let res = await fetch(chatCompletionsUrl(baseURL), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(buildRequestBody(isUiVisionDefaultPrompt))
-      })
-      // Failed/empty responses can still consume provider credit.
-      if (provider === 'uivision') window.dispatchEvent(new Event('uiv-allowance-changed'))
-
-      // E712: the proxy got the stub but has no prompt/tools files loaded (bad
-      // deploy) — it refuses to forward, because a bare stub reaching the
-      // model would produce garbage with no error anywhere. The full prompt is
-      // in the binary anyway: retry once with it, so a botched server deploy
-      // degrades to current behavior instead of an outage.
-      if (!res.ok && isUiVisionDefaultPrompt) {
-        const errBody = await res.text().catch(() => '')
-        if (!errBody.includes('E712')) {
-          throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 400)}`)
-        }
-        res = await fetch(chatCompletionsUrl(baseURL), {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(buildRequestBody(false))
-        })
-      }
-
-      // Models that refuse reasoning-off (HTTP 400 "Reasoning is mandatory",
-      // e.g. gemini-3.7-flash): remember the model, rebuild the body — it now
-      // gets {effort:'low'} — and retry once.
-      if (!res.ok && /openrouter\.ai/i.test(baseURL)) {
-        const errBody = await res.text().catch(() => '')
-        if (!isReasoningMandatoryError(res.status, errBody)) {
-          throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 400)}`)
-        }
-        markReasoningMandatory(model)
-        res = await fetch(chatCompletionsUrl(baseURL), {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(buildRequestBody(isUiVisionDefaultPrompt))
-        })
-      }
-
-      if (!res.ok) {
-        const body = await res.text().catch(() => '')
-        throw new Error(`HTTP ${res.status}: ${body.slice(0, 400)}`)
-      }
-
-      window.dispatchEvent(new Event('uiv-allowance-changed'))
-      const data = await res.json()
-
-      // stopped or abandoned while waiting: discard the whole response —
-      // nothing of it has been pushed yet, so the history stays consistent
-      if (gen !== this.generation || this.params.shouldStop()) return
-
-      const message = data?.choices?.[0]?.message
-      if (!message) {
-        throw new Error(`Empty response from model: ${JSON.stringify(data).slice(0, 400)}`)
-      }
-
-      // finish_reason "length" = the response was cut off at max_tokens; a
-      // tool call in it likely carries truncated (= unparseable) arguments
-      const responseTruncated = data?.choices?.[0]?.finish_reason === 'length'
-      if (responseTruncated) {
-        this.params.logMessage('The response hit the output-token limit — a tool call this turn may have arrived incomplete', 'status')
-      }
-
-      const usage = data.usage
-      this.params.logMessage(
-        `API call complete (tokens: ${usage?.prompt_tokens ?? '?'} in / ${usage?.completion_tokens ?? '?'} out)`,
-        'status'
-      )
-
-      // some providers return content as an array of parts instead of a string
-      const contentText =
-        typeof message.content === 'string'
-          ? message.content
-          : Array.isArray(message.content)
-            ? message.content
-                .filter((p: any) => p && p.type === 'text' && p.text)
-                .map((p: any) => p.text)
-                .join('\n')
-            : ''
-      if (contentText && contentText.trim()) {
-        this.params.logMessage(contentText, 'ai')
-      }
-
-      if (contentText.trim() || message.tool_calls?.length) reportUsage('ai', provider === 'uivision' ? (getAIProviderConfig().tier === 'pro' ? 'pro' : 'free') : provider === 'local' ? 'local' : 'own-key')
-      this.messages.push({ role: 'assistant', content: message.content ?? '', tool_calls: message.tool_calls })
-
-      const toolCalls = message.tool_calls || []
-      if (!toolCalls.length) {
-        // No tool call AND no text: that is never a useful final answer — the
-        // turn would just end with the user seeing NOTHING (gemini-3.7-flash
-        // did this repeatedly after image-bearing tool results, benchmark
-        // 2026-08-25). Nudge the model to continue, visibly and at most twice
-        // per turn, so a persistent-empty model still terminates.
-        if (!contentText.trim() && emptyReplyNudges < 2) {
-          emptyReplyNudges++
-          this.params.logMessage('The model returned an empty reply — asking it to continue', 'status')
-          this.messages.push({
-            role: 'user',
-            content: [{
-              type: 'text',
-              text: 'Your last reply was empty — no text and no tool call, so the user saw nothing. Continue the task with the next tool call; if you are done or stuck, say so in text: report what was achieved, what failed, and what you would try next.'
-            }]
-          })
-          continue
-        }
-        if (!contentText.trim()) throw new Error('The AI returned no text or action after two retries. Your saved macro is unchanged by this empty reply. Try again or choose another engine.')
-        return
-      }
-      // tool-result images are pushed AFTER the whole tool block (see below)
-      const deferredImages: any[] = []
-
-      for (const toolCall of toolCalls) {
-        if (gen !== this.generation) return
-        // Stop pressed mid-turn: the assistant message with its tool_calls is
-        // already in the history, so every id still needs a role:"tool"
-        // answer — an unanswered call poisons the chat (backfill would repair
-        // it on the next send, but answering now keeps the history clean)
-        if (this.params.shouldStop()) {
-          this.messages.push({
-            role: 'tool',
-            tool_call_id: toolCall.id,
-            content: 'Stopped by the user before this tool ran.'
-          })
-          continue
-        }
-
-        // The arguments string is model-emitted JSON, and a large "script"
-        // value is escaping-hostile (nested template literals, quotes,
-        // backslashes) — the dominant failure was models resending broken
-        // payloads invisibly until they gave up (2026-08-13, benchmark T9).
-        // Three defenses, in order: the lenient repair that already saves
-        // macro_json payloads, a VISIBLE action line when the call still
-        // cannot be read (a silently skipped call looks like "no attempt" in
-        // the transcript), and an error echo that points AT the broken spot
-        // instead of echoing the first 200 chars of a 10KB payload.
-        const rawArgs = toolCall.function?.arguments || '{}'
-        let args: any = {}
-        try {
-          args = JSON.parse(rawArgs)
-        } catch (parseError) {
-          try {
-            args = parseToolCallArgumentsLenient(rawArgs)
-            this.params.logMessage(
-              `${toolCall.function?.name || 'tool'} — the call arrived with a broken JSON escape in its arguments; repaired automatically`,
-              'status'
-            )
-          } catch (e) {
-            const name = toolCall.function?.name || 'tool'
-            const reason = responseTruncated ? 'the response was cut off at the output-token limit mid-arguments' : 'the arguments were not valid JSON'
-            this.params.logMessage(`${name} — rejected before it ran: ${reason}`, 'ai', 'action')
-            this.messages.push({
-              role: 'tool',
-              tool_call_id: toolCall.id,
-              content: responseTruncated
-                ? 'This tool call arrived CUT OFF — your response hit the output-token limit mid-arguments, so nothing was executed. Resend the call once; if it truncates again, the payload is too large for one response — send a shorter script (trim comments) or split the change into smaller edits.'
-                : `Invalid tool arguments (not JSON): ${describeJsonParseError(rawArgs, parseError)}\n` +
-                  'Resend the SAME call with valid JSON arguments. If you are passing a program in "script": it is a PLAIN TEXT parameter — write real newlines and real quotes and let your serializer do the one round of escaping; these breaks are almost always a quote or backslash escaped by hand.'
-            })
-            continue
-          }
-        }
-
-        const name = toolCall.function?.name
-        const why = args && args.why ? String(args.why) : ''
-        this.params.logMessage(why ? `${name} — ${why}` : name, 'ai', 'action')
-        const result: MacroAgentToolResult = await this.tools.execute(name, args)
-        if (gen !== this.generation) return
-
-        this.messages.push({
-          role: 'tool',
-          tool_call_id: toolCall.id,
-          content: result.text
-        })
-
-        // images cannot ride inside role:"tool" messages portably — but they
-        // must NOT be pushed here either: OpenAI-format providers require
-        // every tool answer DIRECTLY after the assistant message, and a
-        // user message interleaved between two answers of a multi-tool turn
-        // 400s every later request with "No tool output found for function
-        // call ..." — the permanently-stuck-chat class in the Aug 20/24
-        // proxy logs. Collect, push after the block.
-        if (result.base64Image) {
-          deferredImages.push({
-            role: 'user',
-            content: [
-              { type: 'text', text: `Image belonging to the ${name} tool result above:` },
-              { type: 'image_url', image_url: { url: `data:image/png;base64,${result.base64Image}` } }
-            ]
-          })
-        }
-      }
-
-      this.messages.push(...deferredImages)
-    }
-
-    this.params.logMessage('E501: AI stopped after 50 loops. Send a follow-up request to continue, or split the task into smaller steps.', 'ai')
   }
 }

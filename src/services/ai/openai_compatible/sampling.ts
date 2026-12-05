@@ -10,6 +10,7 @@ import { getXModuleVersion } from '@/services/xmodules2/routing'
 import { chatCompletionsUrl } from '@/common/uiv_link'
 import { uivInstallHeader } from '../uivision_free_tier'
 import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningMandatory } from './reasoning'
+import { ProcessedImageResult } from '../vision_image_scale'
 
 // Agent sampling loop for OpenAI-compatible chat-completions endpoints
 // (OpenRouter, Ollama, LM Studio, ...). Mirrors the Anthropic Sampling class
@@ -29,7 +30,7 @@ export interface OpenAICompatSamplingParams {
   apiKey: string
   model: string
   captureScreenShotFunction: () => Promise<ArrayBuffer>
-  handleMouseAction: (action: any, scaleFactor: number) => Promise<any>
+  handleMouseAction: (action: any, capture: ProcessedImageResult | null) => Promise<any>
   handleKeyboardAction: (action: any) => Promise<any>
   getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
   logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
