@@ -1,11 +1,13 @@
 import * as act from '@/actions'
 import * as C from '@/common/constant'
 import { getPlayer, Player } from '@/common/player'
-import { compose, isWindows } from '@/common/ts_utils'
+import { compose } from '@/common/ts_utils'
 import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import Sampling, { ClaudeSamplingMessage, SamplingError, SamplingParams } from './sampling'
 import OpenAICompatSampling, { ISamplingEngine } from '../openai_compatible/sampling'
+import { Point } from '@/common/types'
+import { ProcessedImageResult, unscaleCoord } from '../vision_image_scale'
 import {
   getInstallIdSync,
   getProKey,
@@ -14,7 +16,9 @@ import {
   mapUIVisionFreeTierError
 } from '../uivision_free_tier'
 import { isCdpInputAvailable } from '@/services/cdp_input'
+import { desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
+import { ComputerUseParams } from './computer_use'
 
 interface ComputerUseServiceParams {
   runCsFreeCommands: any
@@ -88,7 +92,7 @@ export const getAIProviderConfig = (): AIProviderConfig => {
       return {
         provider: 'anthropic',
         apiKey: normalizeApiKey(config.anthropicAPIKey || ''),
-        baseURL: '',
+        baseURL: config.anthropicBaseURL || C.ANTHROPIC.DEFAULT_BASE_URL,
         model: config.anthropicModel || C.ANTHROPIC.COMPUTER_USE_MODEL,
         label: 'Anthropic'
       }
@@ -183,6 +187,7 @@ export class ComputerUseService {
       const samplingProps: SamplingParams = {
         model: providerConfig.model,
         anthropicAPIKey: providerConfig.apiKey,
+        anthropicBaseURL: providerConfig.baseURL,
         captureScreenShotFunction: this.params.captureScreenShotFunction,
         handleMouseAction: this.handleMouseAction,
         handleKeyboardAction: this.handleKeyboardAction,
@@ -221,40 +226,38 @@ export class ComputerUseService {
     this.createNewSampling()
   }
 
-  handleMouseAction = async (action: any, scaleFactor: number) => {
+  /**
+   * Maps a point in the image sent to the model to the click command's unit:
+   * CSS px in browser scope, global DIP screen points on the desktop.
+   * @param capture the last screenshot as scaled for the model
+   * @param point a point in the image sent to the model
+   * @returns the click point, rounded to whole units
+   */
+  captureToClickPoint = async (capture: ProcessedImageResult, point: Point): Promise<Point> => {
+    let clickPoint: Point
+    if (!this.params.isDesktop) {
+      // browser scope clicks in CSS px; the capture file holds device px
+      clickPoint = unscaleCoord(point, capture.scaleFactor * window.devicePixelRatio)
+    } else {
+      // the desktop converter takes capture px and adds the captured
+      // display's origin; round once the origin is in
+      const screenPoint = await desktopCaptureToClickPoint(capture.originalWidth, {
+        x: point.x / capture.scaleFactor,
+        y: point.y / capture.scaleFactor
+      })
+      clickPoint = { x: Math.round(screenPoint.x), y: Math.round(screenPoint.y) }
+    }
+    return clickPoint
+  }
+
+  handleMouseAction: ComputerUseParams['handleMouseAction'] = async (action, capture) => {
+    if (capture === null) {
+      throw new Error('aiComputerUse mouse action arrived before any screenshot: no capture scale exists to map its point to the screen; take a screenshot first')
+    }
+
     const isDesktop = this.params.isDesktop
-    // console.log('handleMouseAction:>> action::', action)
-    console.log('#220 isDesktop:>> ', isDesktop)
-    console.log('scaleFactor:>> ', scaleFactor)
 
-    // const originalCoords =
-    //   isWindows() && !isDesktop
-    //     ? {
-    //         x: Math.round(action.x / scaleFactor / window.devicePixelRatio),
-    //         y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
-    //       }
-    //     : {
-    //         x: Math.round(action.x / scaleFactor),
-    //         y: Math.round(action.y / scaleFactor)
-
-    // Scale coordinates back to original size
-    // const originalCoords =  {
-    //   x: Math.round(action.x / scaleFactor / window.devicePixelRatio),
-    //   y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
-    // }
-
-    const originalCoords =
-      isWindows() && isDesktop
-        ? {
-            x: Math.round(action.x / scaleFactor),
-            y: Math.round(action.y / scaleFactor)
-          }
-        : {
-            x: Math.round(action.x / scaleFactor / window.devicePixelRatio),
-            y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
-          }
-
-    console.log('originalCoords:>> ', originalCoords)
+    const originalCoords = await this.captureToClickPoint(capture, action)
 
     // Browser scope uses the CDP-based B commands (no XModule needed, works
     // with the window in the background). Desktop scope still needs XModule.
@@ -268,9 +271,6 @@ export class ComputerUseService {
     const moveCmd = useOsInput ? 'XMove' : 'BMove'
 
     const executeMouseCommand = (command: any) => {
-      console.log('executeMouseCommand:>> command:>> ', command)
-      console.log('#220 executeMouseCommand:>> isDesktop:>> ', isDesktop)
-
       const target = `${originalCoords.x},${originalCoords.y}`
       switch (command) {
         case 'mouse_move':
@@ -312,11 +312,9 @@ export class ComputerUseService {
     const uiVisionCmd = action.command === 'mouse_move' ? moveCmd : clickCmd
 
     return executeMouseCommand(action.command)
-      .then((result: any) => {
-        console.log('handleMouseAction:>> result:>> ', result)
-
+      .then(() => {
         // don't show trailing zeros
-        const _scaleFactor = scaleFactor.toFixed(5).replace(/\.0+$/, '')
+        const _scaleFactor = capture.scaleFactor.toFixed(5).replace(/\.0+$/, '')
 
         this._logMessage(`${uiVisionCmd} ${originalCoords.x},${originalCoords.y} (Scale factor: ${_scaleFactor})`, 'user', 'result')
         return {
@@ -336,7 +334,7 @@ export class ComputerUseService {
       })
   }
 
-  handleKeyboardAction = async (action: any) => {
+  handleKeyboardAction: ComputerUseParams['handleKeyboardAction'] = async (action) => {
     console.log('handleKeyboardAction:>> action::', action)
 
     // Browser scope types via CDP (BType, no XModule); desktop scope needs
