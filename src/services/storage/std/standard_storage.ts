@@ -71,6 +71,14 @@ export enum StorageEvent {
   FilesChanged  = 'files_changed'
 }
 
+// Learns of each stored file a storage copies or removes, by the file ids
+// filePath returns, so a record kept beside a file follows its renames,
+// duplicates, and deletes
+export interface StorageFileFollower {
+  copied: (fromId: string, toId: string) => Promise<void>;
+  removed: (id: string) => Promise<void>;
+}
+
 export enum EntryStatus {
   Unknown,
   NonExistent,
@@ -82,6 +90,7 @@ export type StandardStorageOptions = {
   encode?: (data: Content, fileName: string) => (any | Promise<any>);
   decode?: (data: any, fileName: string, readFileType: ReadFileType) => (Content | Promise<Content>);
   listFilter?: (entries: EntryNode[]) => EntryNode[] | Promise<EntryNode[]>;
+  fileFollower?: StorageFileFollower;
 }
 
 export abstract class StandardStorage extends EventEmitter implements IStandardStorage {
@@ -98,6 +107,12 @@ export abstract class StandardStorage extends EventEmitter implements IStandardS
   protected abstract __removeEmptyDirectory (directoryPath: string): Promise<void>;
   protected abstract __moveFile (filePath: string, newPath: string): Promise<void>;
   protected abstract __copyFile (filePath: string, newPath: string): Promise<void>;
+
+  /**
+   * Returns the file id a copy or move of filePath to newPath stores the new
+   * file under.
+   */
+  protected abstract copyTargetFilePath (filePath: string, newPath: string): string;
   protected abstract __createDirectory (directoryPath: string): Promise<void>;
 
   protected encode: (data: any, fileName: string) => Content | Promise<Content> = (x, fileName) => <Content>x
@@ -106,9 +121,11 @@ export abstract class StandardStorage extends EventEmitter implements IStandardS
   protected displayedCount: number = 0
   protected totalCount: number = 0
   protected listFilter: (entries: EntryNode[]) => EntryNode[] | Promise<EntryNode[]> = (list) => list
+  protected fileFollower?: StorageFileFollower
 
   constructor (options: StandardStorageOptions = {}) {
     super()
+    this.fileFollower = options.fileFollower
 
     if (options.decode) {
       this.decode = options.decode
@@ -281,7 +298,9 @@ export abstract class StandardStorage extends EventEmitter implements IStandardS
   }
 
   removeFile (filePath: string): Promise<void> {
+    const id = this.filePath(filePath)
     return this.__removeFile(filePath)
+    .then(() => this.reportFileRemoved(id))
     .then(() => {
       this.emitListChanged()
     })
@@ -351,17 +370,40 @@ export abstract class StandardStorage extends EventEmitter implements IStandardS
   }
 
   moveFile (filePath: string, newPath: string): Promise<void> {
+    const fromId = this.filePath(filePath)
+    const toId = this.copyTargetFilePath(filePath, newPath)
     return this.__moveFile(filePath, newPath)
+    .then(() => this.reportFileCopied(fromId, toId))
+    .then(() => this.reportFileRemoved(fromId))
     .then(() => {
       this.emitListChanged()
     })
   }
 
   copyFile (filePath: string, newPath: string): Promise<void> {
+    const fromId = this.filePath(filePath)
+    const toId = this.copyTargetFilePath(filePath, newPath)
     return this.__copyFile(filePath, newPath)
+    .then(() => this.reportFileCopied(fromId, toId))
     .then(() => {
       this.emitListChanged()
     })
+  }
+
+  /**
+   * Tells the file follower, when the storage has one, that a file was
+   * copied from one id to another.
+   */
+  private reportFileCopied (fromId: string, toId: string): Promise<void> {
+    return this.fileFollower === undefined ? Promise.resolve() : this.fileFollower.copied(fromId, toId)
+  }
+
+  /**
+   * Tells the file follower, when the storage has one, that the file with
+   * this id left storage.
+   */
+  private reportFileRemoved (id: string): Promise<void> {
+    return this.fileFollower === undefined ? Promise.resolve() : this.fileFollower.removed(id)
   }
 
   moveDirectory (directoryPath: string, newPath: string): Promise<void> {

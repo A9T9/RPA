@@ -10,6 +10,7 @@ import { blobToDataURL } from '../../common/utils'
 import { StandardStorage, Entry, EntryNode, Content } from './std/standard_storage';
 import path from '@/common/lib/path';
 import { ReadFileType } from '@/common/filesystem'
+import { fileDescriptionFollower } from '../kv_data/file_description_data'
 
 export enum StorageStrategyType {
   Browser = 'browser',
@@ -98,12 +99,17 @@ export class StorageManager extends EventEmitter implements IStorageManager {
   }
 
   getStorageForTarget (target: StorageTarget, forceStrategytype?: StorageStrategyType): StandardStorage {
+    // Every strategy's storage carries the target's file descriptions through
+    // its file copies, renames, and removals
+    const fileFollower = fileDescriptionFollower(target)
+
     switch (forceStrategytype || this.strategyType) {
       case StorageStrategyType.Browser: {
         switch (target) {
           case StorageTarget.Macro: {
             const storage = getBrowserFileSystemStandardStorage({
               baseDir: 'macros',
+              fileFollower,
               extensions: ['json'],
               shouldKeepExt: false,
               decode: (text: string, filePath: string) => {
@@ -139,6 +145,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
           case StorageTarget.CSV:
             return getBrowserFileSystemStandardStorage({
               baseDir:        'spreadsheets',
+              fileFollower,
               // one store, two views: .csv is parsed tabular data (uiv.csv.*),
               // .txt is raw text (uiv.text.*) — both live in the CSV/TXT tab
               extensions:     ['csv', 'txt'],
@@ -151,6 +158,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
           case StorageTarget.Screenshot:
             return getBrowserFileSystemStandardStorage({
               baseDir:        'screenshots',
+              fileFollower,
               extensions:     ['png'],
               shouldKeepExt:  true,
               transformFileName: (path: string) => {
@@ -161,6 +169,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
           case StorageTarget.Vision:
             return getBrowserFileSystemStandardStorage({
               baseDir:        'visions',
+              fileFollower,
               extensions:     ['png'],
               shouldKeepExt:  true,
               transformFileName: (path: string) => {
@@ -190,6 +199,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
             const storage = getNativeFileSystemStandardStorage({
               rootDir,
               baseDir: 'macros',
+              fileFollower,
               extensions: ['json', 'js'],
               shouldKeepExt: false,
               listFilter: (entryNodes: EntryNode[]): Promise<EntryNode[]> => {
@@ -230,6 +240,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
             return getNativeFileSystemStandardStorage({
               rootDir,
               baseDir: 'datasources',
+              fileFollower,
               // .csv = parsed tabular data (uiv.csv.*), .txt = raw text
               // (uiv.text.*); the /datasources folder holds both
               extensions: ['csv', 'txt'],
@@ -244,6 +255,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
             return getNativeFileSystemStandardStorage({
               rootDir,
               baseDir: 'images',
+              fileFollower,
               extensions: ['png'],
               shouldKeepExt: true,
               decode: xFileDecodeImage,
@@ -256,6 +268,7 @@ export class StorageManager extends EventEmitter implements IStorageManager {
             return getNativeFileSystemStandardStorage({
               rootDir,
               baseDir: 'screenshots',
+              fileFollower,
               extensions: ['png'],
               shouldKeepExt: true,
               decode: xFileDecodeImage,

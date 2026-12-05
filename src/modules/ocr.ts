@@ -1,7 +1,7 @@
 import { getVarsInstance } from '@/common/variables'
 import * as act from '@/actions'
 import csIpc from '@/common/ipc/ipc_cs'
-import { countDown, safeUpdateIn } from '@/common/ts_utils'
+import { countDown, currentDesktopOs, safeUpdateIn } from '@/common/ts_utils'
 import { cloneSerializableLocalStorage, dataURItoBlob, delay, setIn } from '@/common/utils'
 import config from '@/config'
 import { updateState } from '@/ext/common/global_state'
@@ -250,12 +250,7 @@ export const getOcrResponse = async ({
             language: lang,
             totalTimeout: ocrApiTimeout,
             singleApiTimeout: config.ocr.singleApiTimeout,
-            os: (() => {
-              const ua = window.navigator.userAgent
-              if (/windows/i.test(ua)) return 'windows'
-              if (/mac/i.test(ua)) return 'mac'
-              return 'linux'
-            })(),
+            os: currentDesktopOs(),
             isOverlayRequired: true
           }).then((data) => {
             const b = new Buffer.from(data, 'base64')

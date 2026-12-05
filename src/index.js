@@ -30,7 +30,7 @@ import { runDownloadLog } from './services/ocr'
 import { commandWithoutBaseUrl } from './models/test_case_model'
 import storage from './common/storage'
 import { delay, randomName, dataURItoBlob, getPageDpi, parseQuery } from './common/utils'
-import { parseBoolLike, flow, until, guardVoidPromise } from './common/ts_utils'
+import { parseBoolLike, flow, until, guardVoidPromise, currentDesktopOs } from './common/ts_utils'
 import { fromJSONString, fromHtml } from './common/convert_utils'
 import { runScript } from './modules/script_runner'
 import * as C from './common/constant'
@@ -61,6 +61,7 @@ import {
   installWelcomeMacro,
   restoreDemoMacros,
   setMacrosExtra,
+  setFileDescriptions,
   findSameNameMacro,
   renameVisionImage,
   updateProxy,
@@ -70,6 +71,7 @@ import {
 import { recordedCommandToJs } from './common/recorded_command_to_js'
 import { getDownloadMan } from './common/download_man'
 import { getMacroExtraKeyValueData } from './services/kv_data/macro_extra_data'
+import { FileDescriptionKeyValueData, readAllFileDescriptions } from './services/kv_data/file_description_data'
 import { getMigrateMacroTestSuiteToBrowserFileSystem } from './services/migration/jobs/2019_04_01_macro_suite_storage'
 import { getKantuMigrationService } from './services/migration'
 import { MigrationJobType } from './services/migration/types'
@@ -376,8 +378,8 @@ const restoreConfig = () => {
       // 2026-08-18), the same detection that waives the pairing token: on a
       // dev rig the bridge is wanted and the switch is pure friction. Only
       // when the switch was never touched — ...config merged above, so an
-      // explicit OFF is a stored false and wins; store installs in end-user
-      // browsers are not 'development' and keep the opt-in default.
+      // explicit OFF is a stored false and wins; store or signed installs in
+      // end-user browsers are not 'development' and keep the opt-in default.
       const maybeDefaultBridgeOn = cfg.mcpBridgeEnabled === undefined
         ? isDevTestBrowser().then(dev => { if (dev) cfg.mcpBridgeEnabled = true })
         : Promise.resolve()
@@ -455,17 +457,10 @@ const genPlayerPlayCallback = ({ options,installed}) => {
       const text        = [logTitle, '###', ...logContent].join('\n')
 
       if (isFullPath) {              
-        const ua = window.navigator.userAgent
         const path = options.savelog;
-
-        function os() {
-          if (/windows/i.test(ua))  return 'windows'
-          if (/mac/i.test(ua))      return 'mac'
-          return 'linux'
-        }
         
         if (installed && installed!=undefined )  {
-          let osType = os();
+          let osType = currentDesktopOs();
           runDownloadLog(text,path,osType)
           .then(data => {
             return getDownloadMan().prepareDownload(options.savelog)
@@ -1370,6 +1365,24 @@ function checkXFileVersion () {
   })
 }
 
+// Mirror the persisted file descriptions into the store once at start, then
+// on every write from whichever extension page made it, so the file lists and
+// the macro tree show what the agent's set_file_meta stored
+function bindFileDescriptions () {
+  readAllFileDescriptions()
+  .then(descriptions => {
+    store.dispatch(setFileDescriptions(descriptions))
+  })
+
+  storage.addListener((changes) => {
+    const change = changes.find(c => c.key === FileDescriptionKeyValueData.STORAGE_KEY)
+    if (change === undefined) {
+      return
+    }
+    store.dispatch(setFileDescriptions(change.newValue === undefined ? {} : change.newValue))
+  })
+}
+
 function bindStorageModeChanged () {
   let first = true
 
@@ -1474,6 +1487,7 @@ function init () {
   bindWindowEvents()
   bindVariableChange()
   bindStorageModeChanged()
+  bindFileDescriptions()
   initPlayer(store)
   restoreEditing()
   restoreConfig()

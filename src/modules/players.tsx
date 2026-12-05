@@ -8,7 +8,7 @@ import * as C from '@/common/constant'
 import csIpc from '@/common/ipc/ipc_cs'
 import log from '@/common/log'
 import { getPlayer, Player } from '@/common/player'
-import { milliSecondsToStringInSecond } from '@/common/ts_utils'
+import { currentDesktopOs, milliSecondsToStringInSecond } from '@/common/ts_utils'
 import { objMap } from '@/common/utils'
 import Ext from '@/common/web_extension'
 import { getPlayTab } from '@/ext/common/tab'
@@ -147,12 +147,7 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
           '!OCRENGINE': store.getState().config.ocrEngine,
           '!OCRLANGUAGE': store.getState().config.ocrLanguage,
           '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-          '!OS': (() => {
-            const ua = window.navigator.userAgent
-            if (/windows/i.test(ua))  return 'windows'
-              if (/mac/i.test(ua))      return 'mac'
-                return 'linux'
-            })()
+          '!OS': currentDesktopOs()
           }, true)
       }
 
@@ -490,7 +485,7 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
         }
 
         if (result.log.error && !isPausedOrStopped(result.log.error)) {
-          store.dispatch(act.addPlayerWarningCommandIndex(state.nextIndex))
+          store.dispatch(act.addPlayerCommandIndex('warningCommandIndices', state.nextIndex))
           store.dispatch(act.addLog('error', result.log.error, { ignored: true }))
           hasError = true
         }
@@ -735,7 +730,7 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
 
     switch (obj.reason) {
       case player.C.END_REASON.COMPLETE:
-      if (tcId) store.dispatch(act.updateMacroPlayStatus(tcId, MacroResultStatus.Success))
+      if (tcId) store.dispatch(act.updateMacroExtra(tcId, { status: MacroResultStatus.Success }))
         if (!scriptSilent) message.success('Macro completed running', 1.5)
       break
 
@@ -745,7 +740,7 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
 
       stacks.forEach((item, i) => {
         const status = i === len - 1 ? MacroResultStatus.Error : MacroResultStatus.ErrorInSub
-        store.dispatch(act.updateMacroPlayStatus(item.resource.id, status))
+        store.dispatch(act.updateMacroExtra(item.resource.id, { status }))
       });
 
       if (!scriptSilent) message.error('Macro encountered some error', 1.5)
@@ -834,16 +829,16 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
     // log('PLAYED_LIST', indices)
 
     store.dispatch(
-      act.updateMacroDoneCommandsIndices(
+      act.updateMacroExtra(
         getCurrentMacroId(store.getState()),
-        indices
+        { doneCommandIndices: indices }
         )
       )
   })
 
   player.on('ERROR', ({ errorIndex, msg, stack, restart }) => {
     log.error(`command index: ${errorIndex}, Error: ${msg}, Stack: ${stack}`)
-    store.dispatch(act.addPlayerErrorCommandIndex(errorIndex))
+    store.dispatch(act.addPlayerCommandIndex('errorCommandIndices', errorIndex))
     store.dispatch(act.addLog('error', msg))
 
       // Note: restart this player if restart is set to true in error, and it's not in test suite mode

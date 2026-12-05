@@ -274,7 +274,7 @@ export class NativeFileSystemStandardStorage extends StandardStorage implements 
     .then(() => {
       return this.fs.moveFile({
         sourcePath: this.filePath(filePath),
-        targetPath: this.filePath(this.inheritSecondaryExt(filePath, newPath), true)
+        targetPath: this.copyTargetFilePath(filePath, newPath)
       })
       .then(() => {})
     })
@@ -285,10 +285,18 @@ export class NativeFileSystemStandardStorage extends StandardStorage implements 
     .then(() => {
       return this.fs.copyFile({
         sourcePath: this.filePath(filePath),
-        targetPath: this.filePath(this.inheritSecondaryExt(filePath, newPath), true)
+        targetPath: this.copyTargetFilePath(filePath, newPath)
       })
       .then(() => {})
     })
+  }
+
+  /**
+   * Returns the sanitized id newPath names, keeping the source file's
+   * secondary extension when newPath names none.
+   */
+  protected copyTargetFilePath (filePath: string, newPath: string): string {
+    return this.filePath(this.inheritSecondaryExt(filePath, newPath), true)
   }
 
   // rename/copy must not silently change a file's TYPE: a script macro

@@ -1,5 +1,5 @@
 import {
-    Input, Modal, Tabs, message
+    Input, Tabs
 } from 'antd'
 import React from 'react'
 import { connect } from 'react-redux'
@@ -8,13 +8,9 @@ import { bindActionCreators } from 'redux'
 import './logs.scss'
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
-import FileSaver from '@/common/lib/file_saver'
-import log from '@/common/log'
 import M from '@/common/messages'
-import { ensureExtName, validateStandardName, withFileExtension } from '@/common/utils'
-import { editorSelectedCommand, getShouldLoadResources, isPlaying } from '@/recomputed'
+import { getShouldLoadResources, isPlaying } from '@/recomputed'
 import { StorageManagerEvent, getStorageManager } from '@/services/storage'
-import { isCVTypeForDesktop } from '@/common/cv_utils'
 import config from '@/config'
 import { ResourceNotLoaded } from '@/containers/common/resource_not_loaded'
 import { RunBy } from '@/reducers/state'
@@ -41,145 +37,7 @@ class DataTab extends React.Component {
 
   onChangeSubTab = (key) => {
     this.props.updateUI({ dataTab: key })
-    this.refreshListFor(key)
-  }
-
-  // the IDE refreshes these lists from its own lifecycle; the side panel has
-  // to trigger them itself when a list becomes visible
-  refreshListFor = (key) => {
-    switch (key) {
-      case 'Screenshots':
-        return this.props.listScreenshots()
-      case 'CSV':
-        return this.props.listCSV()
-      case 'Vision':
-        return this.props.listVisions()
-      default:
-        return
-    }
-  }
-
-  removeCSV = (csv) => {
-    const csvStorage  = getStorageManager().getCSVStorage()
-
-    csvStorage.remove(csv.name)
-    .then(() => this.props.listCSV())
-    .then(() => {
-      message.success(`successfully deleted`)
-      this.props.addLog('info', `${csv.name} deleted`)
-    })
-  }
-
-  viewCSV = (csv) => {
-    window.open(`./csv_editor.html?csv=${csv.name}`, '', 'width=600,height=500,scrollbars=true')
-  }
-
-  downloadCSV = (csv) => {
-    getStorageManager().getCSVStorage().read(csv.fullPath, 'Text')
-    .then(text => {
-      const blob = new Blob([text])
-      FileSaver.saveAs(blob, csv.name)
-    })
-  }
-
-  viewVision = (filePath) => {
-    window.open(`./vision_editor.html?vision=${filePath}`, '', 'width=600,height=500,scrollbars=true')
-  }
-
-  renameVision = (oldName, newName) => {
-    return getStorageManager()
-    .getVisionStorage()
-    .rename(oldName, ensureExtName('.png', newName))
-    .then(() => {
-      message.success('Successfully renamed')
-      this.props.listVisions()
-    })
-    .catch(e => {
-      message.error(e.message)
-      throw e
-    })
-  }
-
-  isVisionNameValid = (name) => {
-    return Promise.resolve(
-      withFileExtension(name, (baseName) => {
-        try {
-          validateStandardName(baseName, true)
-        } catch (e) {
-          message.error(e.message)
-          throw e
-        }
-        return baseName
-      })
-    )
-    .then(
-      () => {
-        return getStorageManager()
-        .getVisionStorage()
-        .exists(name)
-        .then(result => {
-          if (result) {
-            message.error(`'${name}' already exists`)
-          }
-          return !result
-        })
-      },
-      () => false
-    )
-  }
-
-  duplicateVision = (name) => {
-    this.props.duplicateVisionImage(name)
-  }
-
-  deleteVision = (name) => {
-    return Modal.confirm({
-      title: 'Sure to delete?',
-      okText: 'Delete',
-      onOk: () => {
-        return getStorageManager()
-        .getVisionStorage()
-        .remove(name)
-        .then(() => {
-          message.success('Successfully deleted')
-          this.props.listVisions()
-        })
-        .catch(e => {
-          log.error(e)
-        })
-      },
-      onCancel: () => {
-        return Promise.resolve(true)
-      }
-    })
-  }
-
-  addVisionNameToTargetBox = (filePath) => {
-    const { config, selectedCommand: selectedCmd } = this.props
-    const selectedCmdIsVisualSearch = (() => {
-      if (!selectedCmd) return false
-      if (isCVTypeForDesktop(config.cvScope) && selectedCmd.cmd === 'visionLimitSearchArea')  return true
-
-      return [
-        'visionFind', 'visualSearch',
-        'visualAssert', 'visualVerify',
-        'XClick', 'XClickText', 'XClickTextRelative', 'XClickRelative', 'XMove', 'XMoveText', 'XMoveTextRelative', 'XMoveRelative',
-        'OCRExtract', 'OCRExtractRelative', 'OCRExtractbyTextRelative', 'visionLimitSearchAreaRelative', 'visionLimitSearchAreabyTextRelative'
-      ].indexOf(selectedCmd.cmd) !== -1
-    })()
-
-    if (!selectedCmdIsVisualSearch) {
-      return message.error(`Image names can only be added to the target box if a vision related command is selected`)
-    }
-
-    this.props.updateSelectedCommand({ target: filePath })
-  }
-
-  downloadScreenshot = (name, fullPath) => {
-    return getStorageManager().getScreenshotStorage().read(fullPath, 'ArrayBuffer')
-    .then(buffer => {
-      FileSaver.saveAs(new Blob([new Uint8Array(buffer)]), name)
-    })
+    this.props.listResourceTabFiles(key)
   }
 
   componentDidMount () {
@@ -187,7 +45,7 @@ class DataTab extends React.Component {
       this.forceUpdate()
     })
 
-    this.refreshListFor(this.getActiveSubTab())
+    this.props.listResourceTabFiles(this.getActiveSubTab())
 
     // resolve after mount: the scroll container is an ancestor rendered by
     // the surrounding sidepanel Tabs
@@ -231,7 +89,7 @@ class DataTab extends React.Component {
       <ScreenshotList
         screenshots={this.props.screenshots}
         intersectRoot={this.state.intersectRoot}
-        downloadScreenshot={this.downloadScreenshot}
+        downloadScreenshot={this.props.downloadScreenshot}
       />
     )
   }
@@ -257,9 +115,9 @@ class DataTab extends React.Component {
       <div className="csv-content">
         <CsvList
           list={this.props.csvs}
-          viewCSV={this.viewCSV}
-          removeCSV={this.removeCSV}
-          downloadCSV={this.downloadCSV}
+          viewCSV={this.props.viewCSV}
+          removeCSV={this.props.removeCSV}
+          downloadCSV={this.props.downloadCSV}
         />
       </div>
     )
@@ -300,12 +158,12 @@ class DataTab extends React.Component {
           visions={this.props.visions}
           intersectRoot={this.state.intersectRoot}
           query={this.state.searchImageText}
-          isNameValid={this.isVisionNameValid}
-          renameVision={this.renameVision}
-          viewVision={this.viewVision}
-          duplicateVision={this.duplicateVision}
-          deleteVision={this.deleteVision}
-          copyNameToTarget={this.addVisionNameToTargetBox}
+          isNameValid={this.props.isVisionNameValid}
+          renameVision={this.props.renameVision}
+          viewVision={this.props.viewVision}
+          duplicateVision={this.props.duplicateVisionImage}
+          deleteVision={this.props.deleteVision}
+          copyNameToTarget={this.props.addVisionNameToTargetBox}
         />
       </div>
     )
@@ -350,7 +208,6 @@ class DataTab extends React.Component {
 
 export default connect(
   state => ({
-    selectedCommand: editorSelectedCommand(state),
     shouldLoadResources: getShouldLoadResources(state),
     isPlaying: isPlaying(state),
     status: state.status,
@@ -359,8 +216,7 @@ export default connect(
     screenshots: state.screenshots,
     csvs: state.csvs,
     visions: state.visions,
-    ui: state.ui,
-    config: state.config
+    ui: state.ui
   }),
   dispatch => bindActionCreators({...actions, ...simpleActions}, dispatch)
 )(DataTab)
