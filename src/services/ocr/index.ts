@@ -16,6 +16,7 @@ import {
 } from './types'
 import { withTimeout, dataURItoBlob } from '../../common/utils';
 import { or, retry, safeUpdateIn } from '../../common/ts_utils'
+import { Point, Rect, Size } from '../../common/types'
 import { getNativeFileSystemAPI } from '../filesystem'
 import { getXModule2API } from '../xmodules2/native'
 import { base64 } from '../../common/base64'
@@ -783,9 +784,6 @@ export function allWordsWithPosition (parseResults: OcrParseResult[], excludePos
   return result
 }
 
-type Point  = { x: number, y: number,width: number, height: number }
-type Rect   = { x: number, y: number, width: number, height: number }
-
 export function ocrMatchRect (match: OcrTextSearchMatch): Rect {
   const rectsByLine = match.words.reduce((prev: Record<string, Rect>, cur: OcrPositionedWord) => {
     const key = `${cur.position.pageIndex}_${cur.position.lineIndex}`
@@ -815,7 +813,7 @@ export function ocrMatchRect (match: OcrTextSearchMatch): Rect {
   return widestRect
 }
 
-export function ocrMatchCenter (match: OcrTextSearchMatch): Point {
+export function ocrMatchCenter (match: OcrTextSearchMatch): Point & Size {
   const rect = ocrMatchRect(match)
   
   return {

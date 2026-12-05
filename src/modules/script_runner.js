@@ -9,7 +9,7 @@ import { isCVTypeForDesktop } from '@/common/cv_utils'
 import { getStorageManager, StorageStrategyType } from '@/services/storage'
 import csIpc from '@/common/ipc/ipc_cs'
 import { getPlayer, Player } from '@/common/player'
-import { milliSecondsToStringInSecond, safeUpdateIn, isMac as isMacOS, isWindows as isWindowsOS, isLinux as isLinuxOS } from '@/common/ts_utils'
+import { milliSecondsToStringInSecond, safeUpdateIn, currentDesktopOs, isMac as isMacOS, isWindows as isWindowsOS, isLinux as isLinuxOS } from '@/common/ts_utils'
 import { getNativeFileSystemAPI } from '@/services/filesystem'
 import { getNativeXYAPI } from '@/services/xy'
 import { findBeaconRect } from '@/services/xy/beacon'
@@ -3871,12 +3871,7 @@ async function startScriptSession (tab) {
     '!WaitForVisible': false,
     '!StringEscape': true,
     '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-    '!OS': (() => {
-      const ua = window.navigator.userAgent
-      if (/windows/i.test(ua)) return 'windows'
-      if (/mac/i.test(ua)) return 'mac'
-      return 'linux'
-    })(),
+    '!OS': currentDesktopOs(),
     ...scriptScopeOverrides // a uiv.setVar'd timeout still wins
   }, true)
 
@@ -4720,7 +4715,7 @@ const OCR_ENGINE_NAMES = {
   ocrspace_engine3:  3
 }
 // the name shown when a caller sends a bare number: the OS-appropriate one
-const OS_LOCAL_OCR_NAME = /mac/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '') ? 'builtin_mac' : 'builtin_win'
+const OS_LOCAL_OCR_NAME = isMacOS() ? 'builtin_mac' : 'builtin_win'
 const OCR_ENGINE_BY_NUMBER = { 98: 'builtin', 99: OS_LOCAL_OCR_NAME, 90: 'aiprovider', 1: 'ocrspace_engine1', 2: 'ocrspace_engine2', 3: 'ocrspace_engine3' }
 const OCR_ENGINE_LIST = Object.keys(OCR_ENGINE_NAMES).filter(n => n !== 'javascript' && n !== 'xmodule').map(n => `'${n}'`).join(', ')
 
@@ -8368,12 +8363,7 @@ export async function runScript (code, opts = {}) {
       const cfg = store.getState().config
       getVarsInstance().set({
         '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-        '!OS': (() => {
-          const ua = window.navigator.userAgent
-          if (/windows/i.test(ua)) return 'windows'
-          if (/mac/i.test(ua)) return 'mac'
-          return 'linux'
-        })(),
+        '!OS': currentDesktopOs(),
         '!TIMEOUT_PAGELOAD': parseFloat(cfg.timeoutPageLoad),
         '!TIMEOUT_WAIT': parseFloat(cfg.timeoutElement),
         '!TIMEOUT_MACRO': parseFloat(cfg.timeoutMacro),

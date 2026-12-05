@@ -12,7 +12,8 @@ import { parseQuery, cn } from '../common/utils'
 import { throttle, delay, withFileExtension } from '../common/ts_utils';
 import { offset, preloadImage, imageBlobFromSVG, svgNodetoString } from '../common/dom_utils'
 import { EditorState, Editor, PieceState, CannotCreateError } from './controllers/editor';
-import { Point, BoxAnchorPosition, getAnchorRects as getAnchorRectsForBox } from './controllers/box';
+import { BoxAnchorPosition, getAnchorRects as getAnchorRectsForBox } from './controllers/box';
+import { Point } from '../common/types';
 import { polyfillTimeoutFunctions } from '@/services/timeout/cs_timeout'
 import csIpc from '@/common/ipc/ipc_cs'
 import { installGoUivLinkDecorator } from '@/common/uiv_link'
