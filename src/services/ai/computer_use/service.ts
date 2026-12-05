@@ -88,7 +88,7 @@ export const getAIProviderConfig = (): AIProviderConfig => {
       return {
         provider: 'anthropic',
         apiKey: normalizeApiKey(config.anthropicAPIKey || ''),
-        baseURL: '',
+        baseURL: config.anthropicBaseURL || C.ANTHROPIC.DEFAULT_BASE_URL,
         model: config.anthropicModel || C.ANTHROPIC.COMPUTER_USE_MODEL,
         label: 'Anthropic'
       }
@@ -183,6 +183,7 @@ export class ComputerUseService {
       const samplingProps: SamplingParams = {
         model: providerConfig.model,
         anthropicAPIKey: providerConfig.apiKey,
+        anthropicBaseURL: providerConfig.baseURL,
         captureScreenShotFunction: this.params.captureScreenShotFunction,
         handleMouseAction: this.handleMouseAction,
         handleKeyboardAction: this.handleKeyboardAction,

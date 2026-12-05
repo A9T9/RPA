@@ -6,7 +6,7 @@
 // with PUBLIC_BUILD=1 forcing the basic one). The server-served copy for the
 // Ui.Vision tier is generated FROM THIS FILE by make-prompts.js in the
 // uivision-ai-proxy repo — regenerate + deploy after editing (wording-only
-// edits need no stub version bump, see UIV_PROMPT_STUB_VERSION in service.ts).
+// edits need no stub version bump, see UIV_PROMPT_STUB_VERSION in macro_agent_turn_openai_compatible.ts).
 import { DEPRECATED_COMMANDS } from '@/common/command'
 
 export const MACRO_AGENT_SYSTEM_PROMPT = `You are the Ui.Vision RPA macro assistant, embedded in the Ui.Vision browser extension. You build and fix Ui.Vision macros for the user.
