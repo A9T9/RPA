@@ -6,7 +6,7 @@ import { Radio, Select } from 'antd'
 
 import * as actions from '@/actions'
 import { Actions as simpleActions } from '@/actions/simple_actions'
-import { isWindows, isMac, range } from '@/common/ts_utils'
+import { currentOsKey, isWindows, isMac, range } from '@/common/ts_utils'
 import { probeXModules2, xmodules2Active } from '@/services/xmodules2/routing'
 import { getXModule2API } from '@/services/xmodules2/native'
 import { goUivUrl } from '@/common/uiv_link'
@@ -78,7 +78,7 @@ class VisionTab extends React.Component<VisionTabProps, VisionTabState> {
               {hostInstalled ? null : (
                 <a
                   target="_blank"
-                  href={goUivUrl(`https://go.ui.vision/?help=desktop_${/windows/i.test(navigator.userAgent) ? 'win' : /mac/i.test(navigator.userAgent) ? 'mac' : 'linux'}`)}
+                  href={goUivUrl(`https://go.ui.vision/?help=desktop_${currentOsKey()}`)}
                   style={{ marginLeft: '15px' }}
                 >
                   Install the Desktop Automation module first.

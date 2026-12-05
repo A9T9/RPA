@@ -1,11 +1,13 @@
 import * as act from '@/actions'
 import * as C from '@/common/constant'
 import { getPlayer, Player } from '@/common/player'
-import { compose, isWindows } from '@/common/ts_utils'
+import { compose, isTupleMember } from '@/common/ts_utils'
 import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
-import Sampling, { ClaudeSamplingMessage, SamplingError, SamplingParams } from './sampling'
+import Sampling, { ClaudeSamplingMessage, SamplingError } from './sampling'
 import OpenAICompatSampling, { ISamplingEngine } from '../openai_compatible/sampling'
+import { Point } from '@/common/types'
+import { ProcessedImageResult, unscaleCoord } from '../vision_image_scale'
 import {
   getInstallIdSync,
   getProKey,
@@ -14,15 +16,32 @@ import {
   mapUIVisionFreeTierError
 } from '../uivision_free_tier'
 import { isCdpInputAvailable } from '@/services/cdp_input'
+import { desktopCaptureToClickPoint } from '@/modules/helper'
 import { ComputerUseMessageType } from './model'
+import { CLICK_COMMANDS, ComputerUseParams, ComputerUseSamplingParams, MOUSE_COMMANDS, MouseCommand } from './computer_use'
+
+// Describe one mouse command: its result label and the extra fields its input command takes
+interface MouseCommandRow {
+  /** Label naming the command in the result message the model reads back */
+  label: string
+  /** Extra fields the input command takes, eg the click button value */
+  commandFields: Readonly<{ value?: string }>
+}
+
+const MOUSE_COMMAND_ROWS: Readonly<Record<MouseCommand, MouseCommandRow>> = {
+  mouse_move: { label: 'Moved', commandFields: {} },
+  left_click: { label: 'Clicked left', commandFields: {} },
+  right_click: { label: 'Clicked right', commandFields: { value: '#right' } },
+  double_click: { label: 'Double-clicked', commandFields: { value: '#doubleclick' } }
+}
 
 interface ComputerUseServiceParams {
   runCsFreeCommands: any
   value: any
-  captureScreenShotFunction: any
+  captureScreenShotFunction: ComputerUseParams['captureScreenShotFunction']
   isDesktop: boolean
-  logMessage?: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
-  getTerminationRequest?: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
+  logMessage?: ComputerUseParams['logMessage']
+  getTerminationRequest?: ComputerUseSamplingParams['getTerminationRequest']
 }
 
 // Which AI backend drives the agent loop (set in Settings > AI)
@@ -88,7 +107,7 @@ export const getAIProviderConfig = (): AIProviderConfig => {
       return {
         provider: 'anthropic',
         apiKey: normalizeApiKey(config.anthropicAPIKey || ''),
-        baseURL: '',
+        baseURL: config.anthropicBaseURL || C.ANTHROPIC.DEFAULT_BASE_URL,
         model: config.anthropicModel || C.ANTHROPIC.COMPUTER_USE_MODEL,
         label: 'Anthropic'
       }
@@ -127,12 +146,12 @@ const currentPlayUID = (): number | null => {
 }
 
 export class ComputerUseService {
-  private _logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
+  private _logMessage: ComputerUseParams['logMessage']
   private currentLoop = 0
   // Captured at construction, i.e. inside the play() that runs the
   // aiComputerUse command this loop serves.
   private playUID: number | null = currentPlayUID()
-  private _getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
+  private _getTerminationRequest: ComputerUseSamplingParams['getTerminationRequest']
   private messages: ClaudeSamplingMessage[] = []
   private sampling: ISamplingEngine
   // provider+model+baseURL the current sampling was built for — recreate on change
@@ -179,29 +198,29 @@ export class ComputerUseService {
     this.currentLoop = 0
     this.samplingKey = `${providerConfig.provider}|${providerConfig.model}|${providerConfig.baseURL}`
 
+    // Build the model and action callbacks both sampling engines share
+    const sharedSamplingParams: ComputerUseSamplingParams = {
+      model: providerConfig.model,
+      captureScreenShotFunction: this.params.captureScreenShotFunction,
+      handleMouseAction: this.handleMouseAction,
+      handleKeyboardAction: this.handleKeyboardAction,
+      getTerminationRequest: this._getTerminationRequest,
+      logMessage: this._logMessage
+    }
+
     if (providerConfig.provider === 'anthropic') {
-      const samplingProps: SamplingParams = {
-        model: providerConfig.model,
+      this.sampling = new Sampling({
+        ...sharedSamplingParams,
         anthropicAPIKey: providerConfig.apiKey,
-        captureScreenShotFunction: this.params.captureScreenShotFunction,
-        handleMouseAction: this.handleMouseAction,
-        handleKeyboardAction: this.handleKeyboardAction,
-        getTerminationRequest: this._getTerminationRequest,
-        logMessage: this._logMessage
-      }
-      this.sampling = new Sampling(samplingProps)
+        anthropicBaseURL: providerConfig.baseURL
+      })
     } else {
       this.sampling = new OpenAICompatSampling({
+        ...sharedSamplingParams,
         provider: providerConfig.provider,
         task: 'ai.computerUse',
         baseURL: providerConfig.baseURL,
-        apiKey: providerConfig.apiKey,
-        model: providerConfig.model,
-        captureScreenShotFunction: this.params.captureScreenShotFunction,
-        handleMouseAction: this.handleMouseAction,
-        handleKeyboardAction: this.handleKeyboardAction,
-        getTerminationRequest: this._getTerminationRequest,
-        logMessage: this._logMessage
+        apiKey: providerConfig.apiKey
       })
     }
   }
@@ -221,40 +240,45 @@ export class ComputerUseService {
     this.createNewSampling()
   }
 
-  handleMouseAction = async (action: any, scaleFactor: number) => {
+  /**
+   * Maps a point in the image sent to the model to the click command's unit:
+   * CSS px in browser scope, global DIP screen points on the desktop.
+   * @param capture the last screenshot as scaled for the model
+   * @param point a point in the image sent to the model
+   * @returns the click point, rounded to whole units
+   */
+  captureToClickPoint = async (capture: ProcessedImageResult, point: Point): Promise<Point> => {
+    let clickPoint: Point
+    if (!this.params.isDesktop) {
+      // browser scope clicks in CSS px; the capture file holds device px
+      clickPoint = unscaleCoord(point, capture.scaleFactor * window.devicePixelRatio)
+    } else {
+      // the desktop converter takes capture px and adds the captured
+      // display's origin; round once the origin is in
+      const screenPoint = await desktopCaptureToClickPoint(capture.originalWidth, {
+        x: point.x / capture.scaleFactor,
+        y: point.y / capture.scaleFactor
+      })
+      clickPoint = { x: Math.round(screenPoint.x), y: Math.round(screenPoint.y) }
+    }
+    return clickPoint
+  }
+
+  handleMouseAction: ComputerUseParams['handleMouseAction'] = async (action, capture) => {
+    if (capture === null) {
+      throw new Error('aiComputerUse mouse action arrived before any screenshot: no capture scale exists to map its point to the screen; take a screenshot first')
+    }
+    const command: unknown = action.command
+    if (!isTupleMember(MOUSE_COMMANDS, command)) {
+      throw new Error(
+        `aiComputerUse mouse command '${command}' has no handler; expected one of ${Object.keys(MOUSE_COMMAND_ROWS).join(', ')}`
+      )
+    }
+    const row = MOUSE_COMMAND_ROWS[command]
+
     const isDesktop = this.params.isDesktop
-    // console.log('handleMouseAction:>> action::', action)
-    console.log('#220 isDesktop:>> ', isDesktop)
-    console.log('scaleFactor:>> ', scaleFactor)
 
-    // const originalCoords =
-    //   isWindows() && !isDesktop
-    //     ? {
-    //         x: Math.round(action.x / scaleFactor / window.devicePixelRatio),
-    //         y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
-    //       }
-    //     : {
-    //         x: Math.round(action.x / scaleFactor),
-    //         y: Math.round(action.y / scaleFactor)
-
-    // Scale coordinates back to original size
-    // const originalCoords =  {
-    //   x: Math.round(action.x / scaleFactor / window.devicePixelRatio),
-    //   y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
-    // }
-
-    const originalCoords =
-      isWindows() && isDesktop
-        ? {
-            x: Math.round(action.x / scaleFactor),
-            y: Math.round(action.y / scaleFactor)
-          }
-        : {
-            x: Math.round(action.x / scaleFactor / window.devicePixelRatio),
-            y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
-          }
-
-    console.log('originalCoords:>> ', originalCoords)
+    const originalCoords = await this.captureToClickPoint(capture, action)
 
     // Browser scope uses the CDP-based B commands (no XModule needed, works
     // with the window in the background). Desktop scope still needs XModule.
@@ -267,76 +291,36 @@ export class ComputerUseService {
     const clickCmd = useOsInput ? 'XClick' : 'BClick'
     const moveCmd = useOsInput ? 'XMove' : 'BMove'
 
-    const executeMouseCommand = (command: any) => {
-      console.log('executeMouseCommand:>> command:>> ', command)
-      console.log('#220 executeMouseCommand:>> isDesktop:>> ', isDesktop)
+    const cmd = isTupleMember(CLICK_COMMANDS, command) ? clickCmd : moveCmd
+    const target = `${originalCoords.x},${originalCoords.y}`
+    const modifierNote = row.commandFields.value === undefined ? '' : ` (${row.commandFields.value})`
 
-      const target = `${originalCoords.x},${originalCoords.y}`
-      switch (command) {
-        case 'mouse_move':
-          this._logMessage(`Action: ${moveCmd} target: ${target}`, 'status')
-          store.dispatch(act.addLog('info', `Running ${moveCmd} command target: ${target}`))
-          return this._runCsFreeCommand({
-            cmd: moveCmd,
-            target: `${originalCoords.x},${originalCoords.y}`
-          })
-        case 'left_click':
-          this._logMessage(`Action: ${clickCmd} target: ${target}`, 'status')
-          store.dispatch(act.addLog('info', `Running ${clickCmd} command target: ${target}`))
-          return this._runCsFreeCommand({
-            cmd: clickCmd,
-            target: `${originalCoords.x},${originalCoords.y}`
-          })
-        case 'right_click':
-          this._logMessage(`Action: ${clickCmd} (#right) target: ${target}`, 'status')
-          store.dispatch(act.addLog('info', `Running ${clickCmd} (#right) command target: ${target}`))
-          return this._runCsFreeCommand({
-            cmd: clickCmd,
-            target: `${originalCoords.x},${originalCoords.y}`,
-            value: '#right'
-          })
-        case 'double_click':
-          this._logMessage(`Action: ${clickCmd} (#doubleclick) target: ${target}`, 'status')
-          store.dispatch(act.addLog('info', `Running ${clickCmd} (#doubleclick) command target: ${target}`))
-          return this._runCsFreeCommand({
-            cmd: clickCmd,
-            target: `${originalCoords.x},${originalCoords.y}`,
-            value: '#doubleclick'
-          })
-        default:
-          console.log('handleMouseAction:>> unknown command:>> ', command)
-          return Promise.resolve()
-      }
-    }
+    this._logMessage(`Action: ${cmd}${modifierNote} target: ${target}`, 'status')
+    store.dispatch(act.addLog('info', `Running ${cmd}${modifierNote} command target: ${target}`))
 
-    const uiVisionCmd = action.command === 'mouse_move' ? moveCmd : clickCmd
-
-    return executeMouseCommand(action.command)
-      .then((result: any) => {
-        console.log('handleMouseAction:>> result:>> ', result)
-
+    return this._runCsFreeCommand({ cmd, target, ...row.commandFields })
+      .then(() => {
         // don't show trailing zeros
-        const _scaleFactor = scaleFactor.toFixed(5).replace(/\.0+$/, '')
+        const _scaleFactor = capture.scaleFactor.toFixed(5).replace(/\.0+$/, '')
 
-        this._logMessage(`${uiVisionCmd} ${originalCoords.x},${originalCoords.y} (Scale factor: ${_scaleFactor})`, 'user', 'result')
+        this._logMessage(`${cmd} ${target} (Scale factor: ${_scaleFactor})`, 'user', 'result')
         return {
           success: true
         }
       })
       .then((result: any) => {
         if (result.success) {
-          const actionText = action.command === 'mouse_move' ? 'Moved' : action.command === 'left_click' ? 'Clicked left' : 'Clicked right'
           this._logMessage(JSON.stringify(originalCoords), 'set-coordinate')
           return {
             success: true,
-            message: `${actionText} at ${action.x},${action.y}`,
+            message: `${row.label} at ${action.x},${action.y}`,
             coordinates: originalCoords
           }
         }
       })
   }
 
-  handleKeyboardAction = async (action: any) => {
+  handleKeyboardAction: ComputerUseParams['handleKeyboardAction'] = async (action) => {
     console.log('handleKeyboardAction:>> action::', action)
 
     // Browser scope types via CDP (BType, no XModule); desktop scope needs
@@ -356,8 +340,7 @@ export class ComputerUseService {
             target: action.value
           })
         default:
-          console.error('executeKeyboardCommand:>> unknown command:>> ', action.type)
-          return Promise.resolve()
+          throw new Error(`aiComputerUse keyboard action type '${action.type}' has no handler; expected keyboard or text`)
       }
     }
 

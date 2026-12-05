@@ -1,17 +1,16 @@
 import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
-import ComputerUse, { ComputerUseActionResult } from './computer_use'
-import { ComputerUseMessageType } from './model'
+import { isTupleMember } from '@/common/ts_utils'
+import ComputerUse, { CLICK_COMMANDS, ComputerUseSamplingParams } from './computer_use'
 import { ANTHROPIC } from '@/common/constant'
+import { AnthropicToolOutcome, buildAnthropicToolResultContent } from '@/services/ai/anthropic'
 
-export interface SamplingParams {
+// Name the computer-use tool in requests and in failed-call captions alike.
+const COMPUTER_TOOL_NAME = 'computer'
+
+export interface SamplingParams extends ComputerUseSamplingParams {
   anthropicAPIKey: string
-  model: string
-  captureScreenShotFunction: () => Promise<ArrayBuffer>
-  handleMouseAction: (action: any, scaleFactor: number) => Promise<ComputerUseActionResult>
-  handleKeyboardAction: (action: any) => Promise<ComputerUseActionResult>
-  getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
-  logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
+  anthropicBaseURL: string
 }
 
 export class SamplingError extends Error {
@@ -52,15 +51,6 @@ export interface ToolUse {
   coordinates?: Coordinate | any
 }
 
-// tool use error extends error
-class ToolUseError extends Error {
-  tool_use_id: string
-  constructor({ message, tool_use_id }: { message: string; tool_use_id: string }) {
-    super(message)
-    this.tool_use_id = tool_use_id
-  }
-}
-
 class Sampling {
   systemPrompt: string = ''
   computer: any
@@ -69,16 +59,12 @@ class Sampling {
 
   loopCompletedCount = 0
   constructor(private params: SamplingParams) {
-    this.computer = new ComputerUse({
-      captureScreenShotFunction: params.captureScreenShotFunction,
-      handleMouseAction: params.handleMouseAction,
-      handleKeyboardAction: params.handleKeyboardAction,
-      logMessage: params.logMessage
-    })
+    this.computer = new ComputerUse(params)
 
     if (params.anthropicAPIKey) {
       this.anthropic = new Anthropic({
         apiKey: params.anthropicAPIKey,
+        baseURL: params.anthropicBaseURL,
         dangerouslyAllowBrowser: true
       })
     }
@@ -87,13 +73,14 @@ class Sampling {
   setAPIKey(apiKey: string) {
     this.anthropic = new Anthropic({
       apiKey: apiKey,
+      baseURL: this.params.anthropicBaseURL,
       dangerouslyAllowBrowser: true
     })
   }
 
   async processToolUse(toolUse: CallAPIReturnType['tool_use']) {
     try {
-      const toolResults = []
+      const outcomes: AnthropicToolOutcome[] = []
 
       for (const action of toolUse) {
         console.log('Processing tool action:>>', action)
@@ -104,17 +91,13 @@ class Sampling {
         }
 
         const toolUseId = action.tool_use_id
-        // Ensure any click action has coordinates
-        if (
-          (action.action === 'left_click' || action.action === 'right_click' || action.action === 'double_click') &&
-          !action.coordinates
-        ) {
-          // throw new ToolUseError({ tool_use_id: toolUseId, message: `${action.action} action requires coordinates` })
-          toolResults.push({
-            type: 'tool_result',
-            tool_use_id: toolUseId,
-            content: [{ type: 'text', text: `${action.action} action requires coordinates` }],
-            is_error: true
+        // Report a click action lacking coordinates as a failed tool result
+        if (isTupleMember(CLICK_COMMANDS, action.action) && !action.coordinates) {
+          outcomes.push({
+            toolUseId,
+            toolName: COMPUTER_TOOL_NAME,
+            text: `${action.action} action requires coordinates`,
+            isError: true
           })
           continue
         }
@@ -124,45 +107,27 @@ class Sampling {
         // action lands, the next macro may already own that tab. Same check as
         // at the top of the loop in _run, repeated here where it matters.
         if (this.params.getTerminationRequest(this.loopCompletedCount)) {
-          return toolResults
+          return buildAnthropicToolResultContent(outcomes)
         }
 
         console.log('Processing tool action:', action)
         const result = await this.computer.processAction(action)
 
-        toolResults.push({
-          type: 'tool_result',
-          tool_use_id: toolUseId,
-          content: result.success
-            ? result.base64Image
-              ? [
-                  { type: 'text', text: result.message },
-                  {
-                    type: 'image',
-                    source: {
-                      type: 'base64',
-                      media_type: 'image/png',
-                      data: result.base64Image
-                    }
-                  }
-                ]
-              : [{ type: 'text', text: result.message }]
-            : [{ type: 'text', text: result.error }],
-          is_error: !result.success
+        outcomes.push({
+          toolUseId,
+          toolName: COMPUTER_TOOL_NAME,
+          text: result.success ? result.message : result.error,
+          base64Image: result.success ? result.base64Image : undefined,
+          isError: !result.success
         })
       }
 
-      return toolResults
+      return buildAnthropicToolResultContent(outcomes)
     } catch (error: any) {
       console.error('Error in processToolUse:', error)
-      return [
-        {
-          type: 'tool_result',
-          tool_use_id: error.tool_use_id,
-          content: [{ type: 'text', text: error.message }],
-          is_error: true
-        }
-      ]
+      return buildAnthropicToolResultContent([
+        { toolUseId: error.tool_use_id, toolName: COMPUTER_TOOL_NAME, text: error.message, isError: true }
+      ])
     }
   }
 
@@ -217,7 +182,7 @@ class Sampling {
           // accepts it at runtime together with the matching beta flag
           {
             type: ANTHROPIC.COMPUTER_USE_TOOL_VERSION,
-            name: 'computer',
+            name: COMPUTER_TOOL_NAME,
             display_width_px: width,
             display_height_px: height,
             display_number: 1

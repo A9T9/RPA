@@ -8,7 +8,7 @@ import * as C from '@/common/constant'
 import csIpc from '@/common/ipc/ipc_cs'
 import log from '@/common/log'
 import { getPlayer, Player } from '@/common/player'
-import { milliSecondsToStringInSecond } from '@/common/ts_utils'
+import { currentDesktopOs, milliSecondsToStringInSecond } from '@/common/ts_utils'
 import { objMap } from '@/common/utils'
 import Ext from '@/common/web_extension'
 import { getPlayTab } from '@/ext/common/tab'
@@ -147,12 +147,7 @@ export const initTestCasePlayer = ({ store, vars, interpreter, xCmdCounter, ocrC
           '!OCRENGINE': store.getState().config.ocrEngine,
           '!OCRLANGUAGE': store.getState().config.ocrLanguage,
           '!BROWSER': Ext.isFirefox() ? 'firefox' : 'chrome',
-          '!OS': (() => {
-            const ua = window.navigator.userAgent
-            if (/windows/i.test(ua))  return 'windows'
-              if (/mac/i.test(ua))      return 'mac'
-                return 'linux'
-            })()
+          '!OS': currentDesktopOs()
           }, true)
       }
 
