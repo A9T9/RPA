@@ -6,6 +6,7 @@ import { store } from '@/redux'
 import { NO_ANTHROPIC_API_KEY_ERROR } from '../anthropic'
 import Sampling, { ClaudeSamplingMessage, SamplingError, SamplingParams } from './sampling'
 import OpenAICompatSampling, { ISamplingEngine } from '../openai_compatible/sampling'
+import { unscaleCoord } from '../vision_image_scale'
 import {
   getInstallIdSync,
   getProKey,
@@ -88,7 +89,7 @@ export const getAIProviderConfig = (): AIProviderConfig => {
       return {
         provider: 'anthropic',
         apiKey: normalizeApiKey(config.anthropicAPIKey || ''),
-        baseURL: '',
+        baseURL: config.anthropicBaseURL || C.ANTHROPIC.DEFAULT_BASE_URL,
         model: config.anthropicModel || C.ANTHROPIC.COMPUTER_USE_MODEL,
         label: 'Anthropic'
       }
@@ -183,6 +184,7 @@ export class ComputerUseService {
       const samplingProps: SamplingParams = {
         model: providerConfig.model,
         anthropicAPIKey: providerConfig.apiKey,
+        anthropicBaseURL: providerConfig.baseURL,
         captureScreenShotFunction: this.params.captureScreenShotFunction,
         handleMouseAction: this.handleMouseAction,
         handleKeyboardAction: this.handleKeyboardAction,
@@ -243,16 +245,10 @@ export class ComputerUseService {
     //   y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
     // }
 
-    const originalCoords =
-      isWindows() && isDesktop
-        ? {
-            x: Math.round(action.x / scaleFactor),
-            y: Math.round(action.y / scaleFactor)
-          }
-        : {
-            x: Math.round(action.x / scaleFactor / window.devicePixelRatio),
-            y: Math.round(action.y / scaleFactor / window.devicePixelRatio)
-          }
+    const originalCoords = unscaleCoord(
+      action,
+      isWindows() && isDesktop ? scaleFactor : scaleFactor * window.devicePixelRatio
+    )
 
     console.log('originalCoords:>> ', originalCoords)
 

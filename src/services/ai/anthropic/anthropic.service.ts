@@ -1,41 +1,24 @@
 import { captureExecutionCloudCall } from '@/common/execution_locality'
 import Anthropic from '@anthropic-ai/sdk'
 import { MessageParam } from '@anthropic-ai/sdk/resources'
-// import sharp, { Metadata } from 'sharp'
+import { ANTHROPIC_SCREEN_BOUNDS } from './anthropic_image_geometry'
+import { noCoordsResult, parseCoordPairs, scaleForVision, unscaleCoord, VISION_PIXEL_BUDGET, VisionResult } from '../vision_image_scale'
 
 import { ANTHROPIC } from '@/common/constant'
-
-interface Coordinates {
-  coords: Array<{ x: number; y: number }>
-  isSinglePoint?: boolean
-}
-
-type ScaleImageIfNeededResult = {
-  buffer: ArrayBuffer 
-  scaleFactor: number
-  originalWidth: number
-  originalHeight: number
-}
-
-type ProcessImageResult = {
-  coords: Array<{ x: number; y: number }>
-  isSinglePoint?: boolean
-  aiResponse: string
-}
 
 export const NO_ANTHROPIC_API_KEY_ERROR = `E351: No Anthropic API key entered.`
 
 class AnthropicService {
   private apiKey: string
   private anthropic: Anthropic
-  MAX_WIDTH = 1280
-  MAX_HEIGHT = 800
-  // AI_MODEL = 'claude-3-5-sonnet-20241022'
   MAX_TOKENS = 1024
 
-  MAX_PIXELS = 1191888 // Maximum total pixels
-
-  constructor(apiKey: string) {
+  /**
+   * Create an Anthropic API client.
+   * @param apiKey Anthropic API key; empty throws NO_ANTHROPIC_API_KEY_ERROR
+   * @param baseURL Anthropic API endpoint, ANTHROPIC.DEFAULT_BASE_URL or an Anthropic-compatible proxy
+   */
+  constructor(apiKey: string, baseURL: string) {
     if (!apiKey) {
       throw new Error(NO_ANTHROPIC_API_KEY_ERROR)
     }
@@ -43,6 +26,7 @@ class AnthropicService {
     this.apiKey = apiKey
     this.anthropic = new Anthropic({
       apiKey: this.apiKey,
+      baseURL,
       dangerouslyAllowBrowser: true
     })
   }
@@ -57,30 +41,6 @@ class AnthropicService {
       return new Error(`E352: Anthropic API returned error: ${error.message}`)
     }
     return new Error(`E352: Anthropic API returned error: ${error.message}`)
-  }
-
-  parseCoordinates(responseText: string): Coordinates {
-    // Split by ||| separator
-    const parts = responseText.split('|||').filter((part) => part.trim())
-
-    // Parse coordinates based on number of parts
-    const coordinates = parts
-      .map((part) => {
-        const matches = part.match(/(\d+)\s*,\s*(\d+)/)
-        if (matches) {
-          return {
-            x: parseInt(matches[1]),
-            y: parseInt(matches[2])
-          }
-        }
-        return null
-      })
-      .filter((coord) => coord !== null)
-
-    return {
-      coords: coordinates,
-      isSinglePoint: coordinates.length === 1
-    }
   }
 
   async getPromptResponse(promptText: string): Promise<string> {
@@ -180,54 +140,6 @@ class AnthropicService {
     }
   }
 
-  // ** Using Jimp
-  async scaleImageIfNeeded(imageBuffer: ArrayBuffer): Promise<ScaleImageIfNeededResult> {
-    //API accepts only 1280x800 max!!!
-    // Lazy-load jimp (~700 KB) so it stays out of the eager panel bundle
-    const { Jimp } = await import('jimp')
-    const image = await Jimp.read(imageBuffer)
-
-    // const metadata = (await image.metadata()) as Omit<Metadata, 'width' | 'height'> & { width: number; height: number }
-    const metadata = {
-      width: image.bitmap.width,
-      height: image.bitmap.height
-    }
-
-    console.log('image metadata:>> ', metadata)
-
-    // Calculate scaling factor if image exceeds maximum dimensions
-    let scaleFactor = 1
-    if (metadata.width > this.MAX_WIDTH || metadata.height > this.MAX_HEIGHT) {
-      console.log('Scaling image:>> ')
-      const widthRatio = this.MAX_WIDTH / metadata.width
-      const heightRatio = this.MAX_HEIGHT / metadata.height
-      scaleFactor = Math.min(widthRatio, heightRatio)
-
-      // Resize image
-      const newWidth = Math.round(metadata.width * scaleFactor)
-      const newHeight = Math.round(metadata.height * scaleFactor)
-
-      // image.resize(256, 256); // resize
-      image.resize({ w: newWidth, h: newHeight })
-
-      const imageArrayBuffer = await image.getBuffer('image/png')
-
-      return {
-        buffer: imageArrayBuffer,
-        scaleFactor,
-        originalWidth: metadata.width,
-        originalHeight: metadata.height
-      }
-    }
-
-    return {
-      buffer: imageBuffer,
-      scaleFactor,
-      originalWidth: metadata.width,
-      originalHeight: metadata.height
-    }
-  }
-
   /*
    * Process image
    *
@@ -240,16 +152,15 @@ class AnthropicService {
     mainImageBuffer: ArrayBuffer | null,
     searchImageBuffer: ArrayBuffer | null,
     promptText: string
-    // mainImageFileName: string
-  ): Promise<ProcessImageResult> {
+  ): Promise<VisionResult> {
     const recordCloudCall = captureExecutionCloudCall('anthropic')
     try {
       // Scale images if needed
-      const mainImageData = mainImageBuffer && (await this.scaleImageIfNeeded(mainImageBuffer))
-      const searchImageData = searchImageBuffer && (await this.scaleImageIfNeeded(searchImageBuffer))
+      const mainImageData = mainImageBuffer && (await scaleForVision(ANTHROPIC_SCREEN_BOUNDS, mainImageBuffer))
+      const searchImageData = searchImageBuffer && (await scaleForVision(ANTHROPIC_SCREEN_BOUNDS, searchImageBuffer))
 
-      const mainImageBase64 = mainImageData && Buffer.from(mainImageData.buffer).toString('base64')
-      const searchImageBase64 = searchImageData && Buffer.from(searchImageData.buffer).toString('base64')
+      const mainImageBase64 = mainImageData && Buffer.from(mainImageData.scaledBuffer).toString('base64')
+      const searchImageBase64 = searchImageData && Buffer.from(searchImageData.scaledBuffer).toString('base64')
 
       const anthropicMessagesContent: MessageParam['content'] = []
 
@@ -304,18 +215,16 @@ class AnthropicService {
       }
 
       // Parse coordinates
-      const { coords: scaledCoords, isSinglePoint } = this.parseCoordinates(responseText)
+      const scaledCoords = parseCoordPairs(responseText)
+      const isSinglePoint = scaledCoords.length === 1
 
       if (!mainImageData || scaledCoords.length === 0) {
         console.log('Could not parse coordinates')
-        return { coords: [{ x: 0, y: 0 }], isSinglePoint: false, aiResponse }
+        return noCoordsResult(aiResponse)
       }
 
       // Scale coordinates back to original image size
-      const originalCoords = scaledCoords.map((coord) => ({
-        x: Math.round(coord.x / mainImageData.scaleFactor),
-        y: Math.round(coord.y / mainImageData.scaleFactor)
-      }))
+      const originalCoords = scaledCoords.map((coord) => unscaleCoord(coord, mainImageData.scaleFactor))
 
       // Log coordinates based on mode
       console.log('Found coordinates:')
@@ -337,73 +246,15 @@ class AnthropicService {
     }
   }
 
-  parseCoordinatesNew(responseText: string) {
-    if (!responseText) return { coords: [], isSinglePoint: false }
-
-    const parts = responseText.split('|||').filter((part) => part.trim())
-    const coordinates = parts
-      .map((part) => {
-        const matches = part.match(/(\d+)\s*,\s*(\d+)/)
-        if (matches) {
-          return {
-            x: parseInt(matches[1]),
-            y: parseInt(matches[2])
-          }
-        }
-        return null
-      })
-      .filter((coord) => coord !== null)
-
-    return {
-      coords: coordinates,
-      isSinglePoint: coordinates.length === 1
-    }
-  }
-
-  async aiScreenXYProcessImage(imageBuffer: ArrayBuffer, promptText: string): Promise<ProcessImageResult> {
+  async aiScreenXYProcessImage(imageBuffer: ArrayBuffer, promptText: string): Promise<VisionResult> {
     const recordCloudCall = captureExecutionCloudCall('anthropic')
     try {
-      // Lazy-load jimp (~700 KB) so it stays out of the eager panel bundle
-      const { Jimp } = await import('jimp')
-      const image = await Jimp.read(imageBuffer)
-
-      const metadata = {
-        width: image.bitmap.width,
-        height: image.bitmap.height
-      }
-
-      console.log(`Original dimensions: ${metadata.width} x ${metadata.height}`)
-
-      let scaledBuffer = imageBuffer
-      let scaleFactor = 1
-      let scaledWidth = metadata.width
-      let scaledHeight = metadata.height
-
-      // Calculate total pixels
-      const totalPixels = metadata.width * metadata.height
-
-      // Scale if needed
-      if (totalPixels > this.MAX_PIXELS) {
-        scaleFactor = Math.sqrt(this.MAX_PIXELS / totalPixels)
-        scaledWidth = Math.round(metadata.width * scaleFactor)
-        scaledHeight = Math.round(metadata.height * scaleFactor)
-
-        console.log(`Scaling image by factor ${scaleFactor.toFixed(3)}`)
-        console.log(`Scaled dimensions: ${scaledWidth} x ${scaledHeight}`)
-
-        // image.resize(256, 256); // resize
-        image.resize({ w: scaledWidth, h: scaledHeight })
-
-        scaledBuffer = await image.getBuffer('image/png')
-      }
-
-      const imageBase64 = Buffer.from(scaledBuffer).toString('base64')
+      const scaled = await scaleForVision(VISION_PIXEL_BUDGET, imageBuffer)
+      const imageBase64 = Buffer.from(scaled.scaledBuffer).toString('base64')
 
       const prompt_part1 = promptText // `Find the 3 dots Chrome menu icon coordinates` ;
-      const prompt_part2 = `. DO NOT take a screenshot - instead, analyze the provided image (${scaledWidth} x ${scaledHeight} pixels). Return ONLY the x,y coordinates in this format: x,y|||`
+      const prompt_part2 = `. DO NOT take a screenshot - instead, analyze the provided image (${scaled.scaledWidth} x ${scaled.scaledHeight} pixels). Return ONLY the x,y coordinates in this format: x,y|||`
       const prompt = prompt_part1 + prompt_part2
-
-      //const prompt = `Find the 3 dots Chrome menu icon coordinates  DO NOT take a screenshot - instead, analyze the provided image (${scaledWidth} x ${scaledHeight} pixels). Return ONLY the x,y coordinates in this format: x,y|||`
 
       console.log(`Prompt= ${prompt}`)
 
@@ -416,8 +267,8 @@ class AnthropicService {
           {
             type: ANTHROPIC.COMPUTER_USE_TOOL_VERSION,
             name: 'computer',
-            display_width_px: scaledWidth,
-            display_height_px: scaledHeight,
+            display_width_px: scaled.scaledWidth,
+            display_height_px: scaled.scaledHeight,
             display_number: 1
           }
         ],
@@ -445,27 +296,21 @@ class AnthropicService {
 
       console.log('Computer Use API response:', computerUseText)
 
-      const computerUseCoords = this.parseCoordinatesNew(computerUseText)
+      const computerUseCoords = parseCoordPairs(computerUseText)
 
-      // let macScaleFactor =  await getNativeXYAPI().getScalingFactor()
-
-      console.log('scaleFactor', scaleFactor)
-      // console.log('macScaleFactor', macScaleFactor)
+      console.log('scaleFactor', scaled.scaleFactor)
 
       // Scale coordinates back to original size
-      const originalComputerUseCoords = computerUseCoords.coords.map((coord) => ({
-        x: Math.round(coord.x / scaleFactor / window.devicePixelRatio),
-        y: Math.round(coord.y / scaleFactor / window.devicePixelRatio)
-      }))
+      const originalComputerUseCoords = computerUseCoords.map((coord) => unscaleCoord(coord, scaled.scaleFactor))
 
       // Log coordinates
       console.log('Computer Use API coordinates:')
-      if (computerUseCoords.coords.length > 0) {
-        if (scaleFactor !== 1) {
-          console.log(`Scaled position: ${computerUseCoords.coords[0].x}, ${computerUseCoords.coords[0].y}`)
+      if (computerUseCoords.length > 0) {
+        if (scaled.scaleFactor !== 1) {
+          console.log(`Scaled position: ${computerUseCoords[0].x}, ${computerUseCoords[0].y}`)
           console.log(`Original position: ${originalComputerUseCoords[0].x}, ${originalComputerUseCoords[0].y}`)
         } else {
-          console.log(`Position: ${computerUseCoords.coords[0].x}, ${computerUseCoords.coords[0].y}`)
+          console.log(`Position: ${computerUseCoords[0].x}, ${computerUseCoords[0].y}`)
         }
       }
 

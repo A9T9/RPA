@@ -23,6 +23,7 @@ import { isXModuleOcrAvailable } from '@/modules/ocr'
 // engine since 10.0.151; green/pink requests hard-fail with E347).
 import { searchImageInExtensionRouted as searchImageInExtension } from '@/services/vision2/router'
 import ComputerUse from '../computer_use/computer_use'
+import { scaleForVision, unscaleCoord, unscaleLength, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 import { ComputerUseMessageType } from '../computer_use/model'
 
 // Tools the macro agent can call. Neutral JSON-schema definitions, converted
@@ -2451,8 +2452,7 @@ export class MacroAgentTools {
     const raw = this.toRawRect({ x, y, w: 1, h: 1 })
     const desktop = !!this.lastShot.desktop
     const scale = this.captureScale(desktop, this.lastShot.width) || 1
-    const px = Math.round(raw.x / scale)
-    const py = Math.round(raw.y / scale)
+    const { x: px, y: py } = unscaleCoord(raw, scale)
     const where = desktop ? `screen point ${px},${py} (logical px)` : `viewport point ${px},${py} (CSS px)`
     // the run log names the CALLER, not just the tool: "mcp:click_at completed"
     // next to "Executing: uiv.desktop.mouse.click" tells a tool call from a uiv
@@ -2614,7 +2614,7 @@ export class MacroAgentTools {
       const strip = new Jimp({ width: totalW, height: H, color: 0x202020ff })
       let x = 0
       imgs.forEach((im) => { strip.composite(im, x, 0); x += im.bitmap.width + GAP })
-      const processed: any = await this.screenshotter.processImage(await strip.getBuffer('image/png'))
+      const processed = await scaleForVision(VISION_PIXEL_BUDGET, await strip.getBuffer('image/png'))
       const names = ['_run_last-2', '_run_last-1', '_run_last'].slice(-frames.length)
       const captions = frames.map((fr, i) => `${i + 1} (${names[i]}.png, ${fr.scope}): ${fr.label || fr.tag}`).join(' | ')
       return {
@@ -2927,7 +2927,7 @@ export class MacroAgentTools {
       const insetPt = lastPt || firstImgPt || firstOcrPt
       if (insetPt) await this.addClickInset(image, insetPt.x, insetPt.y)
 
-      const processed: any = await this.screenshotter.processImage(await image.getBuffer('image/png'))
+      const processed = await scaleForVision(VISION_PIXEL_BUDGET, await image.getBuffer('image/png'))
       const f = processed.scaleFactor || 1
       const firstShown = points.length - arrowPts.length
       const where = arrowPts
@@ -3528,10 +3528,11 @@ export class MacroAgentTools {
     const W = this.lastShot!.width
     const H = this.lastShot!.height
 
-    let x = this.lastShot!.originX + Math.round(r.x / f)
-    let y = this.lastShot!.originY + Math.round(r.y / f)
-    let w = Math.round(r.w / f)
-    let h = Math.round(r.h / f)
+    const offset = unscaleCoord(r, f)
+    let x = this.lastShot!.originX + offset.x
+    let y = this.lastShot!.originY + offset.y
+    let w = unscaleLength(r.w, f)
+    let h = unscaleLength(r.h, f)
 
     x = Math.max(0, Math.min(x, W - 1))
     y = Math.max(0, Math.min(y, H - 1))
@@ -3604,13 +3605,9 @@ export class MacroAgentTools {
   private viewZoom (w: number, h: number): number {
     const TARGET_LONG_SIDE = 900
     const MAX_ZOOM = 4
-    const maxPixels = this.screenshotter.MAX_PIXELS
 
-    let z = Math.max(1, Math.min(MAX_ZOOM, TARGET_LONG_SIDE / Math.max(1, Math.max(w, h))))
-    if (w * z * h * z > maxPixels) {
-      z = Math.sqrt(maxPixels / Math.max(1, w * h))
-    }
-    return z
+    const z = Math.max(1, Math.min(MAX_ZOOM, TARGET_LONG_SIDE / Math.max(1, Math.max(w, h))))
+    return z * VISION_PIXEL_BUDGET.fitFactor(w * z, h * z)
   }
 
   // Resize in place to `zoom`, nearest-neighbour, and report the exact output
@@ -3788,7 +3785,7 @@ export class MacroAgentTools {
       markLegend = '\n(marks: "elements" needs the browser scope — a desktop capture has no DOM to number.)'
     }
 
-    const processed: any = await this.screenshotter.processImage(modelBuffer)
+    const processed = await scaleForVision(VISION_PIXEL_BUDGET, modelBuffer)
     this.lastShot = {
       raw,
       scaleFactor: processed.scaleFactor || 1,
@@ -3889,7 +3886,7 @@ export class MacroAgentTools {
     const boxX = defaultedBox ? x - width / 2 : x
     const boxY = defaultedBox ? y - height / 2 : y
     let r = this.toRawRect({ x: boxX, y: boxY, w: width, h: height })
-    let asked = { w: Math.round(width / this.lastShot.scaleFactor), h: Math.round(height / this.lastShot.scaleFactor) }
+    let asked = { w: unscaleLength(width, this.lastShot.scaleFactor), h: unscaleLength(height, this.lastShot.scaleFactor) }
     let unwound = false
 
     // A zoomed frame is a trap: every later region is read inside the magnified
@@ -3904,7 +3901,7 @@ export class MacroAgentTools {
     if (!fits(r, asked) && zoomed) {
       this.lastShot = { ...this.lastShot, originX: 0, originY: 0, scaleFactor: this.lastShot.baseScale }
       r = this.toRawRect({ x: boxX, y: boxY, w: width, h: height })
-      asked = { w: Math.round(width / this.lastShot.scaleFactor), h: Math.round(height / this.lastShot.scaleFactor) }
+      asked = { w: unscaleLength(width, this.lastShot.scaleFactor), h: unscaleLength(height, this.lastShot.scaleFactor) }
       unwound = true
     }
 
@@ -3926,7 +3923,7 @@ export class MacroAgentTools {
       this.lastShot = { ...this.lastShot, originX: 0, originY: 0, scaleFactor: this.lastShot.baseScale }
       const { Jimp: J } = await import('jimp')
       const full = await J.read(this.lastShot.raw)
-      const shown: any = await this.screenshotter.processImage(await full.getBuffer('image/png'))
+      const shown = await scaleForVision(VISION_PIXEL_BUDGET, await full.getBuffer('image/png'))
       this.params.logMessage('Back to the full view', 'user', 'result')
       return {
         text: `Full view (${shown.scaledWidth}x${shown.scaledHeight} px) — your region covered the whole screenshot, so this is the overview rather than a magnification.${this.screenScaleNote(shown.scaleFactor || 1, this.captureScale(this.lastShot.desktop, this.lastShot.width), this.lastShot.desktop)}`,
@@ -3993,8 +3990,8 @@ export class MacroAgentTools {
     // chat hung there. Refuse the degenerate crop instead: it could never have
     // matched anything, and the model needs to know its box left the picture.
     const MIN_CROP_PX = 8
-    const askedW = Math.round(width / f)
-    const askedH = Math.round(height / f)
+    const askedW = unscaleLength(width, f)
+    const askedH = unscaleLength(height, f)
     if (rw < MIN_CROP_PX || rh < MIN_CROP_PX || rw < askedW / 2 || rh < askedH / 2) {
       const frameW = Math.round((this.lastShot.width - this.lastShot.originX) * f)
       const frameH = Math.round((this.lastShot.height - this.lastShot.originY) * f)
