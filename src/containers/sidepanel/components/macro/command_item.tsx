@@ -1,11 +1,15 @@
 import PropTypes from 'prop-types';
 import React from 'react';
 import { findDOMNode } from 'react-dom';
+import { Button, Tooltip } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
 
 import { commandText } from '@/common/command';
 import { MacroCommand } from '@/common/convert_utils';
 import { compose, repeatStr } from '@/common/ts_utils';
 import { cn } from '@/common/utils';
+import { getBreakpoints, getDoneCommandIndices, getErrorCommandIndices, getWarningCommandIndices, isFocusOnCommandTable } from '@/recomputed';
+import { State } from '@/reducers/state';
 import { DragSource, DragSourceConnector, DragSourceMonitor, DropTarget, DropTargetConnector, DropTargetMonitor } from 'react-dnd';
 
 enum ItemTypes {
@@ -16,10 +20,72 @@ type Command = MacroCommand & {
   realIndex: number;
 }
 
+type CommandTableStatusProps = ReturnType<typeof commandTableStatusProps>
+
+type CommandRowStatusProps = CommandTableStatusProps & {
+  editing: State['editor']['editing'];
+  player:  State['player'];
+}
+
+/**
+ * Map store state to the command index lists and keyboard focus flag both macro command tables read.
+ * @param state the store state
+ * @returns the current macro's breakpoint, done, error, and warning command indices, and whether the command table holds keyboard focus
+ */
+export function commandTableStatusProps (state: State) {
+  return {
+    breakpointIndices:       getBreakpoints(state),
+    doneCommandIndices:      getDoneCommandIndices(state),
+    errorCommandIndices:     getErrorCommandIndices(state),
+    warningCommandIndices:   getWarningCommandIndices(state),
+    canUseKeyboardShortcuts: isFocusOnCommandTable(state)
+  }
+}
+
+/**
+ * Pick the status classes of one command row in a macro command table.
+ * @param tableProps the table's editing state, player state, per-macro command index lists, and keyboard focus
+ * @param record     the row's command
+ * @param index      the row's command index within the macro
+ * @returns the row's class names, space-separated
+ */
+export function commandRowClassName (tableProps: CommandRowStatusProps, record: MacroCommand, index: number): string {
+  const { editing, player, breakpointIndices, doneCommandIndices, errorCommandIndices, warningCommandIndices } = tableProps
+  const { nextCommandIndex } = player
+  const classNames: string[] = []
+
+  if (breakpointIndices.indexOf(index) !== -1) {
+    classNames.push('breakpoint-command')
+  }
+
+  if (record.cmd === 'comment' || record.cmd === '') {
+    classNames.push('comment-command')
+  }
+
+  if (!tableProps.canUseKeyboardShortcuts) {
+    classNames.push('blur')
+  }
+
+  if (index === nextCommandIndex) {
+    classNames.push('running-command')
+  } else if (warningCommandIndices.indexOf(index) !== -1) {
+    classNames.push('warning-command')
+  } else if (errorCommandIndices.indexOf(index) !== -1) {
+    classNames.push('error-command')
+  } else if (doneCommandIndices.indexOf(index) !== -1) {
+    classNames.push('done-command')
+  }
+
+  if (index === editing.meta.selectedIndex) {
+    classNames.push('selected-command')
+  }
+
+  return classNames.join(' ')
+}
+
 type CommandItemProps = {
   index:              number;
   command:            Command;
-  editable:           boolean;
   style?:             Record<string, string>;
   columnWidths:       Record<string, number>;
   tableWidth:         number;
@@ -29,11 +95,18 @@ type CommandItemProps = {
   onContextMenu:      (e: MouseEvent, command: Command) => void;
   onMouseEnterTarget: (e: MouseEvent, command: Command) => void;
   onMouseLeaveTarget: (e: MouseEvent, command: Command) => void;
-  onToggleComment:    (e: MouseEvent, command: Command) => void;
-  onDuplicate:        (e: MouseEvent, command: Command) => void;
   onMoveCommand:      (fromIndex: number, toIndex: number) => void;
   onDragStart:        (itemIndex: number) => void;
   onDragEnd:          (itemIndex: number) => void;
+  children?:          React.ReactNode;
+}
+
+type CommandOperationsProps = {
+  command:         Command;
+  editable:        boolean;
+  minWidth:        number;
+  onToggleComment: (e: MouseEvent, command: Command) => void;
+  onDuplicate:     (e: MouseEvent, command: Command) => void;
 }
 
 class InternalCommandItem extends React.Component<CommandItemProps> {
@@ -44,16 +117,14 @@ class InternalCommandItem extends React.Component<CommandItemProps> {
     className:          PropTypes.string,
     attributes:         PropTypes.object,
     command:            PropTypes.object.isRequired,
-    editable:           PropTypes.bool.isRequired,
     onClick:            PropTypes.func.isRequired,
     onContextMenu:      PropTypes.func.isRequired,
     onMouseEnterTarget: PropTypes.func.isRequired,
     onMouseLeaveTarget: PropTypes.func.isRequired,
-    onToggleComment:    PropTypes.func.isRequired,
-    onDuplicate:        PropTypes.func.isRequired,
     onMoveCommand:      PropTypes.func.isRequired,
     onDragStart:        PropTypes.func.isRequired,
-    onDragEnd:          PropTypes.func.isRequired
+    onDragEnd:          PropTypes.func.isRequired,
+    children:           PropTypes.node
   }
 
   static defaultProps = {
@@ -71,9 +142,8 @@ class InternalCommandItem extends React.Component<CommandItemProps> {
   }
 
   render () {
-    const { index, command, editable, isDragging, connectDropTarget, connectDragSource } = this.props as any
+    const { index, command, isDragging, connectDropTarget, connectDragSource } = this.props as any
     const decorate = compose(connectDragSource, connectDropTarget)
-    const hasDescription = command.description && command.description.length > 0
       /*
         {
           "serialFixed": 30,
@@ -96,7 +166,7 @@ class InternalCommandItem extends React.Component<CommandItemProps> {
         onContextMenu={this.onContextMenu as any}
       >
         <div className="row-col index-col" style={{ width: columnWidths.serialFixed }} >{index}</div>
-        <div className="row-col command-col" style={{ width : columnWidths.cmd * tableWidth, maxWidth: 170 }} title={commandText(command.cmd)}>
+        <div className="row-col command-col" style={{ width : columnWidths.cmd * tableWidth, maxWidth: columnWidths.cmdMaxFixed }} title={commandText(command.cmd)}>
           {repeatStr(command.indent * 2, '\u00A0')}{commandText(command.cmd)}
         </div>        
         <div
@@ -111,9 +181,64 @@ class InternalCommandItem extends React.Component<CommandItemProps> {
         <div className="row-col value-col" title={command.value}  style={{ width: columnWidths.value * tableWidth }} >
           {command.value}
         </div>
+        {this.props.children}
       </div>
     )
   }
+}
+
+/**
+ * Render the operations cell of one command row: the comment toggle, with the command description as its tooltip, and the duplicate button.
+ * @param props the row's command, whether the macro accepts edits, the cell's minimum width, and the comment toggle and duplicate handlers
+ * @returns the operations cell
+ */
+export function CommandOperationsColumn (props: CommandOperationsProps) {
+  const { command, editable } = props
+  const hasDescription = command.description && command.description.length > 0
+
+  return (
+    <div className="row-col op-col"  style={{ minWidth: props.minWidth }}>
+      {hasDescription ? (
+        <Tooltip title={command.description}>
+          <Button
+            disabled={!editable}
+            type="primary"
+            shape="circle"
+            size="small"
+            className='commentout-button'
+            onClick={(e) => {
+              props.onToggleComment(e as any, command)
+              e.stopPropagation()
+            }}
+          >
+          </Button>
+        </Tooltip>
+      ) : (
+        <Button
+          disabled={!editable}
+          shape="circle"
+          size="small"
+          className='commentout-button'
+          onClick={(e) => {
+            props.onToggleComment(e as any, command)
+            e.stopPropagation()
+          }}
+        >
+        </Button>
+      )}
+      <Button
+        disabled={!editable}
+        shape="circle"
+        size="small"
+        onClick={(e) => {
+          props.onDuplicate(e as any, command)
+          e.stopPropagation()
+        }}
+      >
+        <PlusOutlined />
+      </Button>
+    </div>
+  )
 }
 
 export const CommandItem = compose(
