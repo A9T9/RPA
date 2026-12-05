@@ -16,6 +16,32 @@ var distDir = (function () {
   }
 })()
 
+// Identify the Firefox build by add-on ID: the store add-on ID unless
+// FIREFOX_ADDON_ID names another, which a separately signed build needs since
+// addons.mozilla.org signs only IDs its account owns. The dev-browser check
+// (FIREFOX_ADDON_ID in detect.ts) treats the resolved ID as a regular install.
+var firefoxAddonId = (function () {
+  var override = process.env.FIREFOX_ADDON_ID
+  var addonId
+  if (override === undefined) {
+    addonId = 'kantu@a9t9.com'
+  } else if (override === '') {
+    throw new Error('FIREFOX_ADDON_ID is set but empty: unset it to build with the store add-on ID, or set it to an add-on ID')
+  } else {
+    addonId = override
+  }
+  return addonId
+})()
+
+// Resolve the @macro-agent-prompt alias at build time: the full prompt when
+// its private file is present, the basic prompt otherwise. PUBLIC_BUILD=1
+// forces the basic prompt so store releases match the open-source copy.
+var macroAgentDir = path.join(__dirname, 'src', 'services', 'ai', 'macro_agent')
+var macroAgentPromptFull = path.join(macroAgentDir, 'prompt_full.PRIVATE.ts')
+var macroAgentPromptPath = (process.env.PUBLIC_BUILD !== '1' && fs.existsSync(macroAgentPromptFull))
+  ? macroAgentPromptFull
+  : path.join(macroAgentDir, 'prompt_basic.ts')
+
 // In production builds (the `build`/`build-ff` scripts set NODE_ENV=production)
 // strip console.log/info/debug to cut noise and avoid leaking data. Keep
 // console.error/warn. Dev builds (`start`) keep all logging.
@@ -35,7 +61,7 @@ module.exports = {
     csv_editor:       './src/csv_editor.js',
     vision_editor:    './src/vision_editor/index.tsx',
     desktop_screenshot_editor: './src/desktop_screenshot_editor/index.tsx',
-    options:          './src/options.ts',
+    options:          './src/settings/index.tsx',
     content_script:   './src/ext/content_script/index.js',
     inject:           './src/ext/inject.js',
     bg:               './src/ext/bg.js'
@@ -122,7 +148,8 @@ module.exports = {
     extensions: ['.tsx', '.ts', '.js', '.json'],
     alias: {
       '@': path.join(__dirname, 'src'),
-      '$': __dirname
+      '$': __dirname,
+      '@macro-agent-prompt': macroAgentPromptPath
     },
     fallback: {
       buffer: require.resolve('buffer'),
@@ -195,7 +222,7 @@ module.exports = {
 
           manifestJson['browser_specific_settings'] = {
             gecko: {
-              id: 'kantu@a9t9.com',
+              id: firefoxAddonId,
               strict_min_version: '115.0'			
             }
           }
@@ -243,7 +270,8 @@ module.exports = {
           fs.readdirSync(path.join('extension', 'preinstall', 'vision'))
           .map(fileName => `preinstall/vision/${fileName}`)
         )
-      })()
+      })(),
+      'FIREFOX_ADDON_ID': JSON.stringify(firefoxAddonId)
     })
   ],
   devtool: 'inline-source-map'
