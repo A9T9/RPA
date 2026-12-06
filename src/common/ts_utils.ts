@@ -1,6 +1,30 @@
 import { Tree, Size, Rect, Point, Quadrant } from './types'
 import log from './log'
 
+// Desktop OS families the native host and the macro !OS variable distinguish
+export type DesktopOs = 'windows' | 'mac' | 'linux'
+
+// Short OS keys of the native-host download links and connect diagnoses
+export type DesktopOsKey = 'win' | 'mac' | 'linux'
+
+const DESKTOP_OS_KEYS: Record<DesktopOs, DesktopOsKey> = { windows: 'win', mac: 'mac', linux: 'linux' }
+
+// Display names of the desktop OS families in user-facing messages and model prompts
+const DESKTOP_OS_NAMES: Record<DesktopOs, string> = { windows: 'Windows', mac: 'macOS', linux: 'Linux' }
+
+// Primary shortcut modifier of a platform family, as a key event flag, a CDP key name, and a shortcut-hint label
+export interface PrimaryModifier {
+  eventFlag: keyof Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>
+  key: 'Meta' | 'Control'
+  label: string
+}
+
+// Command on macOS, Control on every other platform
+const PRIMARY_MODIFIERS: { mac: PrimaryModifier, other: PrimaryModifier } = {
+  mac: { eventFlag: 'metaKey', key: 'Meta', label: '⌘' },
+  other: { eventFlag: 'ctrlKey', key: 'Control', label: 'CTRL-' }
+}
+
 export type AnyFunc = (...argss: any[]) => any
 export type SingletonFactory<FuncT extends AnyFunc> = (...args: Parameters<FuncT> | []) => ReturnType<FuncT>
 
@@ -120,6 +144,11 @@ export const compose = (...args: Function[]) => {
   return reduceRight((cur: any, prev: any) => {
     return (x: any) => cur(prev(x))
   }, (x: any) => x, args)
+}
+
+// Report whether a value is a member of a readonly tuple, narrowing it to the tuple's member type
+export function isTupleMember<T extends readonly unknown[]> (tuple: T, value: unknown): value is T[number] {
+  return tuple.some((member) => member === value)
 }
 
 export const map = partial((fn: Function, list: any[]) => {
@@ -1027,6 +1056,16 @@ export function pointToFitRect (data: PointToFitRectOptions): Point {
   return { x, y }
 }
 
+/**
+ * Compute the factor that fits a size inside a bounding box, keeping its aspect ratio.
+ * @param size width and height to fit
+ * @param bound width and height of the box
+ * @returns the largest factor at most 1 that brings both sides within the box
+ */
+export function fitFactorWithin (size: Size, bound: Size): number {
+  return Math.min(1, bound.width / size.width, bound.height / size.height)
+}
+
 export function addInBetween <T> (item: T, list: T[]): T[] {
   const result: T[] = []
 
@@ -1144,19 +1183,62 @@ export function repeatStr (n: number, str: string): string {
   return s
 }
 
+// Read the global navigator so the background service worker, which has no
+// window, can call the OS detectors too.
 export function isMac (): boolean {
-  const userAgent = window.navigator.userAgent
+  const userAgent = navigator.userAgent
   return !!/macintosh/i.test(userAgent) || (/mac os x/i.test(userAgent) && !/like mac os x/i.test(userAgent))
 }
 
 export function isWindows (): boolean {
-  const userAgent = window.navigator.userAgent
+  const userAgent = navigator.userAgent
   return !!/windows/i.test(userAgent)
 }
 
 export function isLinux (): boolean {
-  const userAgent = window.navigator.userAgent
+  const userAgent = navigator.userAgent
   return /linux/i.test(userAgent) && !/android/i.test(userAgent)
+}
+
+/**
+ * Pick the platform's primary shortcut modifier.
+ * @returns the Command row on macOS; the Control row on every other platform
+ */
+export function primaryModifier (): PrimaryModifier {
+  return isMac() ? PRIMARY_MODIFIERS.mac : PRIMARY_MODIFIERS.other
+}
+
+/**
+ * Name the desktop OS family the native host distinguishes.
+ * @returns 'windows' or 'mac' on those systems; 'linux' on every other platform
+ */
+export function currentDesktopOs (): DesktopOs {
+  let os: DesktopOs
+  if (isWindows()) {
+    os = 'windows'
+  } else if (isMac()) {
+    os = 'mac'
+  } else {
+    // Linux, ChromeOS, and every other platform take the Linux host
+    os = 'linux'
+  }
+  return os
+}
+
+/**
+ * Name the current desktop OS by its native-host download and diagnosis key.
+ * @returns 'win', 'mac', or 'linux'
+ */
+export function currentOsKey (): DesktopOsKey {
+  return DESKTOP_OS_KEYS[currentDesktopOs()]
+}
+
+/**
+ * Name the current desktop OS family as user-facing messages and model prompts display it.
+ * @returns 'Windows', 'macOS', or 'Linux'
+ */
+export function currentDesktopOsName (): string {
+  return DESKTOP_OS_NAMES[currentDesktopOs()]
 }
 
 export function resolvePath (path: any, basePath: string, relativePath: string): string {

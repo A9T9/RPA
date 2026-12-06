@@ -9,6 +9,7 @@ import { bindActionCreators } from 'redux'
 
 import * as C from '@/common/constant'
 import storage from '@/common/storage'
+import { isWindows } from '@/common/ts_utils'
 import { getState } from '@/ext/common/global_state'
 import * as actions from '../../actions'
 import { store } from '@/redux'
@@ -159,8 +160,6 @@ class Dashboard extends React.Component {
   }
 
   render () {
-    const isWindows = /windows/i.test(window.navigator.userAgent)
-
     return (
       <div className="dashboard">
         {/* store={store}: direct store subscription, not nested under this
@@ -251,7 +250,7 @@ class Dashboard extends React.Component {
             <span>Tabs Permission Required</span> 
           </Button>
           }
-          <div style={{ visibility: isWindows ? 'visible' : 'hidden' }}>
+          <div style={{ visibility: isWindows() ?'visible' : 'hidden' }}>
             <a href="https://go.ui.vision/?help=visual" target="_blank"></a>
           </div>
           <div>
