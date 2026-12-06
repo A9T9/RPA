@@ -3,6 +3,7 @@ import Ext from '@/common/web_extension'
 import { withDebugger } from '@/common/debugger'
 import { MouseButton, MouseEventType, MouseEvent, getNativeXYAPI } from '@/services/xy'
 import { findBeaconRect } from '@/services/xy/beacon'
+import { isMac, primaryModifier } from '@/common/ts_utils'
 
 // Dispatches trusted mouse input to a tab via the Chrome DevTools Protocol
 // (chrome.debugger + Input.dispatchMouseEvent) — same primitives Puppeteer and
@@ -235,12 +236,11 @@ const specialKeyEvents = (def: KeyDef, modifiers = 0): CdpKeyEventParams[] => {
 // these when the event names them in `commands` (the same trick
 // Puppeteer/Playwright use for Meta shortcuts on mac). Windows/Linux need
 // nothing: Ctrl+A is interpreted by the renderer from the key event alone.
-const IS_MAC = /Mac|iPhone|iPad/.test((typeof navigator !== 'undefined' && navigator.platform) || '')
 const MAC_META_COMMANDS: Record<string, string> = {
   KeyA: 'SelectAll', KeyC: 'Copy', KeyX: 'Cut', KeyV: 'Paste', KeyZ: 'Undo', KeyY: 'Redo'
 }
 const withEditingCommands = (ev: CdpKeyEventParams, def: KeyDef, modifierBits: number): CdpKeyEventParams => {
-  if (!IS_MAC || !(modifierBits & 4)) return ev
+  if (!isMac() || !(modifierBits & 4)) return ev
   const code = def.code || (def.key && def.key.length === 1 ? 'Key' + def.key.toUpperCase() : '')
   const command = code === 'KeyZ' && (modifierBits & 8) ? 'Redo' : MAC_META_COMMANDS[code]
   return command ? { ...ev, commands: [command] } : ev
@@ -258,7 +258,7 @@ const heldModifiers = (tabId: number): number =>
 if (Ext.tabs && Ext.tabs.onRemoved) Ext.tabs.onRemoved.addListener((id: number) => { heldKeys.delete(id); keyboardFocusTabs.delete(id) })
 
 const heldKeyDefinition = (raw: string): HeldKey => {
-  const key = raw === 'ControlOrMeta' ? (IS_MAC ? 'Meta' : 'Control') : raw
+  const key = raw === 'ControlOrMeta' ? primaryModifier().key : raw
   for (const mod of Object.values(MODIFIER_KEYS)) {
     if (key === mod.name || key === mod.code || key === mod.name + 'Right') {
       return {key:mod.name, code:key.endsWith('Right') ? mod.name+'Right' : mod.code,

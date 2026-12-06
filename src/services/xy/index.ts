@@ -1,5 +1,5 @@
 import { MethodTypeInvocationNames } from './constants'
-import { singletonGetter, snakeToCamel } from '../../common/ts_utils'
+import { isWindows, singletonGetter, snakeToCamel } from '../../common/ts_utils'
 import { NativeMessagingHost } from '../native_host'
 import { XMODULE2_HOST_NAME } from '../xmodules2/native'
 import { getFocusedWindowSize, WindowSize } from '../../common/resize_window'
@@ -7,6 +7,7 @@ import Ext from '../../common/web_extension'
 import { xmodules2Active } from '../xmodules2/routing'
 import { getXModule2API } from '../xmodules2/native'
 import log from '../../common/log'
+import { Rect } from '../../common/types'
 
 export type PromiseFunc = (...args: any[]) => Promise<any>
 export type APIGroup    = Record<string, PromiseFunc>
@@ -26,13 +27,6 @@ export enum MouseEventType {
   CtrlClick,
   ShiftClick,
   TripleClick
-}
-
-export type Rect = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 }
 
 export type MouseEvent = {
@@ -125,8 +119,7 @@ const makeXYAPI = (nativeHost: NativeMessagingHost): NativeXYAPI => {
     // (macOS points, classic host, no browser window) → callers keep the
     // old one-factor math.
     getDesktopAnchor: (pageMetrics?: { dpr: number, zoom: number, availLeft: number, availTop: number, screenWidth: number, screenHeight: number }): Promise<{ dipX: number, dipY: number, physX: number, physY: number, physW?: number, physH?: number, dpr: number, why?: string } | null> => {
-      const isWin = /windows/i.test(window.navigator.userAgent)
-      if (!isWin) return Promise.resolve(null)
+      if (!isWindows()) return Promise.resolve(null)
       // a `why` (and no dipX) instead of bare null: the trace line prints it,
       // so a silently-degraded run says WHICH leg of the anchor failed
       const failed = (why: string) => ({ why } as any)
@@ -154,7 +147,7 @@ const makeXYAPI = (nativeHost: NativeMessagingHost): NativeXYAPI => {
       // display the clicks must land on); the panel's own screen is the
       // legacy fallback for callers without page context.
       const displayAnchor = (): Promise<any> =>
-        getXModule2API().invoke('get_display_list')
+        getXModule2API().getDisplayList()
           .then((displays: any) => {
             const src = pageMetrics && pageDpr
               ? { availLeft: pageMetrics.availLeft, availTop: pageMetrics.availTop, width: pageMetrics.screenWidth, height: pageMetrics.screenHeight, dpr: pageDpr }

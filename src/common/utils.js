@@ -1,5 +1,6 @@
 import debounce from 'lodash.debounce'
 import Ext from '@/common/web_extension'
+import { withFileExtension } from '@/common/ts_utils'
 
 // delay the call of a function and return a promise
 export const delay = (fn, timeout) => {
@@ -490,25 +491,6 @@ export const randomName = (length = 6) => {
   return range(0, length).map(randomChar).join('').toLowerCase()
 }
 
-export const withFileExtension = (origName, fn) => {
-  const reg = /\.\w+$/
-  const m   = origName.match(reg)
-
-  const extName   = m ? m[0] : ''
-  const baseName  = m ? origName.replace(reg, '') : origName
-  const result    = fn(baseName, (name) => name + extName)
-
-  if (!result) {
-    throw new Error('withFileExtension: should not return null/undefined')
-  }
-
-  if (typeof result.then === 'function') {
-    return result.then(name => name + extName)
-  }
-
-  return result + extName
-}
-
 export const uniqueName = (name, options) => {
   const opts = {
     generate: (old, step = 1) => {
@@ -574,8 +556,20 @@ export const validateStandardName = (name, isFileName) => {
   }
 }
 
+/**
+ * Trim a file's base name and replace characters Windows forbids in file names with underscores, keeping its extension.
+ * @param {string} fileName - file name with an optional extension
+ * @returns {string} sanitized file name
+ * @throws {Error} when the trimmed base name is empty, eg '.csv' or '   .csv'
+ */
 export const sanitizeFileName = (fileName) => {
-  return withFileExtension(fileName, (baseName) => baseName.trim().replace(/[\\/:*?"<>|]/g, '_'))
+  return withFileExtension(fileName, (baseName) => {
+    if (baseName.trim() === '') {
+      throw new Error(`sanitizeFileName: file name '${fileName}' has an empty base name after trimming; expected at least one non-space character before its extension`)
+    }
+
+    return baseName.trim().replace(/[\\/:*?"<>|]/g, '_')
+  })
 }
 
 export const getPageDpi = () => {

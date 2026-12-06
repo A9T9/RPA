@@ -14,6 +14,7 @@ import Ext from '@/common/web_extension'
 import { getState } from '@/ext/common/global_state'
 import { activateTab } from '@/common/tab_utils'
 import { FocusArea } from '../../reducers/state'
+import { getMacroExtraByMacroId } from '../../recomputed'
 import { StorageStrategyType, getStorageManager } from '../../services/storage'
 import { openSettings } from '@/ext/common/tab'
 import { MacroResultStatus } from '../../services/kv_data/macro_extra_data'
@@ -287,7 +288,7 @@ class Sidepanel extends React.Component {
     }
 
     const src = this.props.editing.meta.src
-    const extra = src && src.id && this.props.macrosExtra ? this.props.macrosExtra[src.id] : null
+    const extra = src && src.id && this.props.macrosExtra ? getMacroExtraByMacroId(this.props.macrosExtra, src.id) : null
 
     switch (extra && extra.status) {
       case MacroResultStatus.Success:

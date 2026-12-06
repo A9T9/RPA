@@ -4,14 +4,16 @@ import { Button, Dropdown, Table } from 'antd';
 import React from 'react';
 
 import EditInPlace from '@/components/edit_in_place';
+import { FileDescription } from '@/components/file_description';
 import { LazyImage } from '@/components/lazy_image';
-import { getStorageManager } from '@/services/storage';
+import { getStorageManager, StorageTarget } from '@/services/storage';
 import { EyeOutlined, MenuFoldOutlined } from '@ant-design/icons';
 
 
 type MenuItem = Required<MenuProps>['items'][number];
 
 export type Vision = {
+  id: string;
   name: string;
   fullPath: string;
   createTime: Date;
@@ -117,6 +119,7 @@ export class VisionList extends React.PureComponent<VisionListProps> {
                   }
                 }}
               />
+              <FileDescription target={StorageTarget.Vision} id={vision.id} />
             </div>
           )
         }
