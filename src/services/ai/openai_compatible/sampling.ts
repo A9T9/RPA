@@ -1,8 +1,7 @@
 import { getAIProviderConfig } from '../computer_use/service'
 import { reportUsage } from '@/services/usage'
 import { captureExecutionCloudCall } from '@/common/execution_locality'
-import ComputerUse from '../computer_use/computer_use'
-import { ComputerUseMessageType } from '../computer_use/model'
+import ComputerUse, { COMPUTER_ACTIONS, ComputerUseSamplingParams } from '../computer_use/computer_use'
 import { SamplingError } from '../computer_use/sampling'
 import { OPENAI_COMPAT } from '@/common/constant'
 import Ext from '@/common/web_extension'
@@ -23,16 +22,10 @@ export interface ISamplingEngine {
   setAPIKey: (apiKey: string) => void
 }
 
-export interface OpenAICompatSamplingParams {
+export interface OpenAICompatSamplingParams extends ComputerUseSamplingParams {
   provider: string
   baseURL: string
   apiKey: string
-  model: string
-  captureScreenShotFunction: () => Promise<ArrayBuffer>
-  handleMouseAction: (action: any, scaleFactor: number) => Promise<any>
-  handleKeyboardAction: (action: any) => Promise<any>
-  getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
-  logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
   // Which call this is, sent as X-UIV-Task and named as the JS API names it
   // (ai.computerUse, aichat), so a proxy can route by task instead of paying
   // for the strongest model every time. Optional: an unlabelled caller still
@@ -68,7 +61,7 @@ const COMPUTER_TOOL = {
       properties: {
         action: {
           type: 'string',
-          enum: ['screenshot', 'left_click', 'right_click', 'double_click', 'mouse_move', 'type', 'key'],
+          enum: COMPUTER_ACTIONS,
           description: 'The action to perform'
         },
         coordinate: {
@@ -120,12 +113,7 @@ class OpenAICompatSampling implements ISamplingEngine {
 
   constructor(private params: OpenAICompatSamplingParams) {
     this.apiKey = params.apiKey
-    this.computer = new ComputerUse({
-      captureScreenShotFunction: params.captureScreenShotFunction,
-      handleMouseAction: params.handleMouseAction,
-      handleKeyboardAction: params.handleKeyboardAction,
-      logMessage: params.logMessage
-    })
+    this.computer = new ComputerUse(params)
   }
 
   setAPIKey(apiKey: string) {
@@ -244,7 +232,6 @@ class OpenAICompatSampling implements ISamplingEngine {
     if (typeof args.text === 'string') {
       // convertToUIVisionFormat expects `text` for both "type" and "key"
       action.text = args.text
-      if (args.action === 'key') action.key = args.text
     }
     return action
   }

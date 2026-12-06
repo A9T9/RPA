@@ -12,13 +12,12 @@ import Ext from '@/common/web_extension'
 import log from '@/common/log'
 import FileSaver from '@/common/lib/file_saver'
 import { getVarsInstance, createVarsFilter } from '@/common/variables'
-import { cn, setIn, dataURItoBlob, uniqueName, ensureExtName, sanitizeFileName, validateStandardName, withFileExtension } from '@/common/utils'
+import { cn, setIn, dataURItoBlob, uniqueName, sanitizeFileName } from '@/common/utils'
 import { getStorageManager, StorageManagerEvent } from '@/services/storage'
 import { renderLogType } from '@/common/macro_log'
 import * as actions from '@/actions'
 import EditInPlace from '@/components/edit_in_place'
 // import SearchBox from '@/components/search_box'
-import { editorSelectedCommand } from '@/recomputed'
 import { CsvList } from './csv_list'
 import { VisionList } from './vision_list'
 import { ScreenshotList } from './screenshot_list'
@@ -26,7 +25,6 @@ import { isPlaying, getShouldLoadResources } from '../../../recomputed'
 import M from '@/common/messages'
 import config from '../../../config'
 import { ResourceNotLoaded } from '../../common/resource_not_loaded'
-import { isCVTypeForDesktop } from '../../../common/cv_utils'
 import { RunBy } from '../../../reducers/state'
 import { Actions as simpleActions } from '@/actions/simple_actions'
 import { openSettings } from '../../../ext/common/tab'
@@ -133,29 +131,6 @@ class DashboardBottom extends React.Component {
     })
   }
 
-  removeCSV = (csv) => {
-    const csvStorage  = getStorageManager().getCSVStorage()
-
-    csvStorage.remove(csv.name)
-    .then(() => this.props.listCSV())
-    .then(() => {
-      message.success(`successfully deleted`)
-      this.props.addLog('info', `${csv.name} deleted`)
-    })
-  }
-
-  viewCSV = (csv) => {
-    window.open(`./csv_editor.html?csv=${csv.name}`, '', 'width=600,height=500,scrollbars=true')
-  }
-
-  downloadCSV = (csv) => {
-    getStorageManager().getCSVStorage().read(csv.fullPath, 'Text')
-    .then(text => {
-      const blob = new Blob([text])
-      FileSaver.saveAs(blob, csv.name)
-    })
-  }
-
   onImageFileChange = (e) => {
     const files = [].slice.call(e.target.files)
     if (!files || !files.length)  return
@@ -210,99 +185,6 @@ class DashboardBottom extends React.Component {
     })
   }
 
-  viewVision = (filePath) => {
-    window.open(`./vision_editor.html?vision=${filePath}`, '', 'width=600,height=500,scrollbars=true')
-  }
-
-  renameVision = (oldName, newName) => {
-    return getStorageManager()
-    .getVisionStorage()
-    .rename(oldName, ensureExtName('.png', newName))
-    .then(() => {
-      message.success('Successfully renamed')
-      this.props.listVisions()
-    })
-    .catch(e => {
-      message.error(e.message)
-      throw e
-    })
-  }
-
-  isVisionNameValid = (name) => {
-    return Promise.resolve(
-      withFileExtension(name, (baseName) => {
-        try {
-          validateStandardName(baseName, true)
-        } catch (e) {
-          message.error(e.message)
-          throw e
-        }
-        return baseName
-      })
-    )
-    .then(
-      () => {
-        return getStorageManager()
-        .getVisionStorage()
-        .exists(name)
-        .then(result => {
-          if (result) {
-            message.error(`'${name}' already exists`)
-          }
-          return !result
-        })
-      },
-      () => false
-    )
-  }
-
-  duplicateVision = (name) => {
-    this.props.duplicateVisionImage(name)
-  }
-
-  deleteVision = (name) => {
-    return Modal.confirm({
-      title: 'Sure to delete?',
-      okText: 'Delete',
-      onOk: () => {
-        return getStorageManager()
-        .getVisionStorage()
-        .remove(name)
-        .then(() => {
-          message.success('Successfully deleted')
-          this.props.listVisions()
-        })
-        .catch(e => {
-          log.error(e)
-        })
-      },
-      onCancel: () => {
-        return Promise.resolve(true)
-      }
-    })
-  }
-
-  addVisionNameToTargetBox = (filePath) => {
-    const { config, selectedCommand: selectedCmd } = this.props
-    const selectedCmdIsVisualSearch = (() => {
-      if (!selectedCmd) return false
-      if (isCVTypeForDesktop(config.cvScope) && selectedCmd.cmd === 'visionLimitSearchArea')  return true
-
-      return [
-        'visionFind', 'visualSearch',
-        'visualAssert', 'visualVerify',
-        'XClick', 'XClickText', 'XClickTextRelative', 'XClickRelative', 'XMove', 'XMoveText', 'XMoveTextRelative', 'XMoveRelative',
-        'OCRExtract', 'OCRExtractRelative', 'OCRExtractbyTextRelative', 'visionLimitSearchAreaRelative', 'visionLimitSearchAreabyTextRelative'
-      ].indexOf(selectedCmd.cmd) !== -1
-    })()
-
-    if (!selectedCmdIsVisualSearch) {
-      return message.error(`Image names can only be added to the target box if a vision related command is selected`)
-    }
-
-    this.props.updateSelectedCommand({ target: filePath })
-  }
-
   exportAllVisions = () => {
     const zip = new JSZip()
     const visionStorage = getStorageManager().getVisionStorage()
@@ -327,13 +209,6 @@ class DashboardBottom extends React.Component {
           FileSaver.saveAs(blob, 'vision-images-export.zip');
         })
       })
-    })
-  }
-
-  downloadScreenshot = (name, fullPath) => {
-    return getStorageManager().getScreenshotStorage().read(fullPath, 'ArrayBuffer')
-    .then(buffer => {
-      FileSaver.saveAs(new Blob([new Uint8Array(buffer)]), name)
     })
   }
 
@@ -494,9 +369,9 @@ class DashboardBottom extends React.Component {
     return (
       <CsvList
         list={this.props.csvs}
-        viewCSV={this.viewCSV}
-        removeCSV={this.removeCSV}
-        downloadCSV={this.downloadCSV}
+        viewCSV={this.props.viewCSV}
+        removeCSV={this.props.removeCSV}
+        downloadCSV={this.props.downloadCSV}
       />
     )
   }
@@ -577,12 +452,12 @@ class DashboardBottom extends React.Component {
         visions={this.props.visions}
         intersectRoot={this.$dom}
         query={this.state.searchImageText}
-        isNameValid={this.isVisionNameValid}
-        renameVision={this.renameVision}
-        viewVision={this.viewVision}
-        duplicateVision={this.duplicateVision}
-        deleteVision={this.deleteVision}
-        copyNameToTarget={this.addVisionNameToTargetBox}
+        isNameValid={this.props.isVisionNameValid}
+        renameVision={this.props.renameVision}
+        viewVision={this.props.viewVision}
+        duplicateVision={this.props.duplicateVisionImage}
+        deleteVision={this.props.deleteVision}
+        copyNameToTarget={this.props.addVisionNameToTargetBox}
       />
     )
   }
@@ -600,7 +475,7 @@ class DashboardBottom extends React.Component {
       <ScreenshotList
         screenshots={this.props.screenshots}
         intersectRoot={this.$dom}
-        downloadScreenshot={this.downloadScreenshot}
+        downloadScreenshot={this.props.downloadScreenshot}
       />
     )
   }
@@ -822,10 +697,7 @@ class DashboardBottom extends React.Component {
           style={{ height: '30%' }}
           onChange={key => {
             this.setState({ activeTabForLogScreenshot: key })
-
-            if (key === 'Screenshots') {
-              this.props.listScreenshots()
-            }
+            this.props.listResourceTabFiles(key)
           }}
           items={[
             {
@@ -968,7 +840,6 @@ class DashboardBottom extends React.Component {
 export default connect(
   state => ({
     hasSelectedCommand: state.editor.editing && state.editor.editing.meta && state.editor.editing.meta.selectedIndex !== -1,
-    selectedCommand: editorSelectedCommand(state),
     shouldLoadResources: getShouldLoadResources(state),
     isPlaying: isPlaying(state),
     status: state.status,

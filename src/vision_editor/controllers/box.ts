@@ -1,22 +1,11 @@
 import { objFilter } from "../../common/ts_utils";
+import { Point, Rect } from "../../common/types";
 
 export enum BoxAnchorPosition {
   TopLeft     = 1,
   TopRight    = 2,
   BottomRight = 3,
   BottomLeft  = 4
-}
-
-export type Point = {
-  x: number;
-  y: number;
-}
-
-export type Rect = {
-  x:      number;
-  y:      number;
-  width:  number;
-  height: number;
 }
 
 export type PositionedRect = {

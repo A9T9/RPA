@@ -40,7 +40,7 @@ import "react-virtualized/styles.css";
 
 import { SelectInput } from '../../components/select_input'
 import ScriptView from '../sidepanel/components/macro/script_view'
-import { CommandItem } from './command_item'
+import { CommandItem, CommandOperationsColumn, commandRowClassName, commandTableStatusProps } from '../sidepanel/components/macro/command_item'
 import { getStorageManager } from '../../services/storage'
 import inspector from '../../common/inspector'
 import { Player } from '../../common/player'
@@ -53,15 +53,10 @@ import {
   editorSelectedCommand,
   editorSelectedCommandIndex,
   editorCommandCount,
-  getBreakpoints,
   getCurrentMacroId,
-  getDoneCommandIndices,
-  getErrorCommandIndices,
-  getWarningCommandIndices,
-  isFocusOnCommandTable,
   isScriptViewActive
 } from '../../recomputed'
-import { isMac } from '../../common/ts_utils';
+import { primaryModifier } from '../../common/ts_utils';
 import { availableCommands, selectableCommands, selectableCommandsForDesktop, commandText, indentCreatedByCommand, doesCommandSupportTargetOptions, canCommandSelect, canCommandFind } from '../../common/command'
 import { FocusArea } from '../../reducers/state'
 import config from '../../config'
@@ -385,7 +380,7 @@ class DashboardEditor extends React.Component {
     }
 
     const code = keycode(e.keyCode)
-    const isValidCtrlKeyPressed = isMac() ? e.metaKey : e.ctrlKey
+    const isValidCtrlKeyPressed = e[primaryModifier().eventFlag]
     const noModifierKeyPressed  = !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
     if (isValidCtrlKeyPressed) {
@@ -611,41 +606,6 @@ class DashboardEditor extends React.Component {
         { scroll: false }
       )
     }, 100)
-  }
-
-  commandClassName = (record, index) => {
-    const { editing, player, breakpointIndices, doneCommandIndices, errorCommandIndices, warningCommandIndices } = this.props
-    const { nextCommandIndex } = player
-    const { commands }  = editing
-    const classNames    = []
-
-    if (breakpointIndices.indexOf(index) !== -1) {
-      classNames.push('breakpoint-command')
-    }
-
-    if (record.cmd === 'comment' || record.cmd === '') {
-      classNames.push('comment-command')
-    }
-
-    if (!this.props.canUseKeyboardShortcuts) {
-      classNames.push('blur')
-    }
-
-    if (index === nextCommandIndex) {
-      classNames.push('running-command')
-    } else if (warningCommandIndices.indexOf(index) !== -1) {
-      classNames.push('warning-command')
-    } else if (errorCommandIndices.indexOf(index) !== -1) {
-      classNames.push('error-command')
-    } else if (doneCommandIndices.indexOf(index) !== -1) {
-      classNames.push('done-command')
-    }
-
-    if (index === editing.meta.selectedIndex) {
-      classNames.push('selected-command')
-    }
-
-    return classNames.join(' ')
   }
 
   needVirtualList = () => {
@@ -1006,7 +966,7 @@ class DashboardEditor extends React.Component {
       }
     }
 
-    const ctrlKey = isMac() ? '⌘' : 'CTRL-'
+    const ctrlKey = primaryModifier().label
 
     return (
       <div style={style} id="context_menu">
@@ -1359,7 +1319,7 @@ class DashboardEditor extends React.Component {
             rowHeight={ITEM_HEIGHT}
             rowCount={dataSource.length + 1}
             rowGetter={({ index }) => dataSource[index] || { key: index }}
-            rowClassName ={({index}) => (index === -1 || index >= dataSource.length  ) ? '' : `command-row real-command ` + this.commandClassName(dataSource[index], index)}
+            rowClassName ={({index}) => (index === -1 || index >= dataSource.length  ) ? '' : `command-row real-command ` + commandRowClassName(this.props, dataSource[index], index)}
 
             rowRenderer={({ key, index, style }) => {
               const item = dataSource[index]
@@ -1394,19 +1354,24 @@ class DashboardEditor extends React.Component {
                   style={{ ...style, height: itemHeight + 'px',  }}
                   columnWidths={columnWidths}
                   tableWidth={tableWidth}
-                  className={`command-row real-command ` + this.commandClassName(item, item.realIndex)}
+                  className={`command-row real-command ` + commandRowClassName(this.props, item, item.realIndex)}
                   attributes={{ 'data-index': '' + item.realIndex }}
-                  editable={editable}
                   onClick={(e, command) => this.onClickCommand(e, command)}
                   onContextMenu={(e, command) => this.onContextMenu(e, command.realIndex)}
-                  onToggleComment={(e, command) => { this.props.toggleComment(command.realIndex); e.stopPropagation() }}
-                  onDuplicate={(e, command) => { this.props.duplicateCommand(command.realIndex); e.stopPropagation() }}
                   onMouseEnterTarget={this.onMouseEnterTarget}
                   onMouseLeaveTarget={this.onMouseLeaveTarget}
                   onMoveCommand={this.onMoveCommand}
                   onDragStart={this.onStartDraggingCommand}
                   onDragEnd={this.onEndDraggingCommand}
-                />
+                >
+                  <CommandOperationsColumn
+                    command={item}
+                    editable={editable}
+                    minWidth={columnWidths.opsFixed}
+                    onToggleComment={(e, command) => { this.props.toggleComment(command.realIndex); e.stopPropagation() }}
+                    onDuplicate={(e, command) => { this.props.duplicateCommand(command.realIndex); e.stopPropagation() }}
+                  />
+                </CommandItem>
               )
             }}
           >
@@ -1502,7 +1467,7 @@ class DashboardEditor extends React.Component {
       onRowClick: (record, index, e) => {
         this.props.selectCommand(index)
       },
-      rowClassName: this.commandClassName
+      rowClassName: (record, index) => commandRowClassName(this.props, record, index)
     }
 
     return <Table {...tableConfig} />
@@ -1839,12 +1804,8 @@ export default connect(
     selectedCommand: editorSelectedCommand(state),
     selectedCommandIndex: editorSelectedCommandIndex(state),
     commandCount: editorCommandCount(state),
-    breakpointIndices: getBreakpoints(state),
-    doneCommandIndices: getDoneCommandIndices(state),
-    errorCommandIndices: getErrorCommandIndices(state),
-    warningCommandIndices: getWarningCommandIndices(state),
+    ...commandTableStatusProps(state),
     macroId: getCurrentMacroId(state),
-    canUseKeyboardShortcuts: isFocusOnCommandTable(state),
     scriptViewActive: isScriptViewActive(state)
   }),
   dispatch => bindActionCreators({...actions, ...simpleActions}, dispatch)
