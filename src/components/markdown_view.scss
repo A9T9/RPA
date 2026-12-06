@@ -1,0 +1,98 @@
+// Rendered markdown sized for a narrow panel. The host supplies inline code
+// styling and text color; this sheet lays out the blocks.
+
+.markdown-view {
+  // collapse the newlines between rendered elements, which a pre-wrap host
+  // would otherwise show as blank lines
+  white-space: normal;
+
+  // the first paragraph continues the host's line, eg a sender label
+  display: inline;
+
+  > p:first-child {
+    display: inline;
+  }
+
+  p,
+  ul,
+  ol,
+  pre,
+  blockquote,
+  .markdown-table-scroll {
+    margin: 4px 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 8px 0 4px;
+    font-weight: bold;
+    line-height: 1.3;
+  }
+
+  h1 {
+    font-size: 1.3em;
+  }
+
+  h2 {
+    font-size: 1.2em;
+  }
+
+  h3 {
+    font-size: 1.1em;
+  }
+
+  h4,
+  h5,
+  h6 {
+    font-size: 1em;
+  }
+
+  ul,
+  ol {
+    padding-left: 20px;
+  }
+
+  li > p {
+    margin: 0;
+  }
+
+  // fenced code scrolls sideways inside its box; the code element carries the
+  // host's inline code background as one block
+  pre {
+    overflow-x: auto;
+
+    > code {
+      display: block;
+      width: max-content;
+      min-width: 100%;
+    }
+  }
+
+  blockquote {
+    padding-left: 8px;
+    border-left: 3px solid rgba(127, 127, 127, 0.4);
+    opacity: 0.85;
+  }
+
+  .markdown-table-scroll {
+    overflow-x: auto;
+  }
+
+  table {
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: 2px 6px;
+    border: 1px solid rgba(127, 127, 127, 0.4);
+  }
+
+  th {
+    font-weight: bold;
+  }
+}

@@ -94,7 +94,7 @@ export async function runAiProviderOcr (imageDataUrl: string): Promise<any> {
   if (providerConfig.provider === 'anthropic') {
     // own-key Anthropic keeps its own SDK path, like ai.ask; Anthropic
     // answers in the pixels of the image it was shown
-    rawText = await new AnthropicService(providerConfig.apiKey)
+    rawText = await new AnthropicService(providerConfig.apiKey, providerConfig.baseURL)
       .promptWithImages(ocrPrompt(scaled.width, scaled.height, false), [scaled.buffer])
     normalized = false
   } else {
