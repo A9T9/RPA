@@ -60,7 +60,11 @@ export const ANTHROPIC = {
   // pick claude-sonnet-5 (faster/cheaper) in Settings > AI (config.anthropicModel).
   COMPUTER_USE_MODEL: 'claude-opus-4-8',
   COMPUTER_USE_TOOL_VERSION: 'computer_20251124',
-  COMPUTER_USE_BETA_FLAG: 'computer-use-2025-11-24'
+  COMPUTER_USE_BETA_FLAG: 'computer-use-2025-11-24',
+  // Anthropic API endpoint when Settings > AI leaves Base URL empty
+  // (config.anthropicBaseURL, e.g. an Anthropic-compatible proxy). The SDK
+  // appends /v1/messages, so a proxy URL omits the /v1 suffix.
+  DEFAULT_BASE_URL: 'https://api.anthropic.com'
 } as const
 
 // OpenAI-compatible AI providers (config.aiProvider: 'anthropic' | 'openrouter' | 'local' | 'uivision')
