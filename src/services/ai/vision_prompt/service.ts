@@ -11,7 +11,7 @@ import { openrouterReasoningParam, isReasoningMandatoryError, markReasoningManda
 // OpenAI-compatible vision calls for aiPrompt and aiScreenXY.
 //
 // Both commands used to construct AnthropicService directly, which pins them to
-// api.anthropic.com and an Anthropic key — so the free Ui.Vision tier, a local
+// the Anthropic API and an Anthropic key — so the free Ui.Vision tier, a local
 // model and OpenRouter all failed with "No Anthropic API key", even though the
 // AI chat and aiComputerUse work on every one of them. That was a gap in the
 // code, not a capability limit: answering a question about an image and

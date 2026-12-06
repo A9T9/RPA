@@ -35,7 +35,12 @@ class AnthropicService {
 
   MAX_PIXELS = 1191888 // Maximum total pixels
 
-  constructor(apiKey: string) {
+  /**
+   * Create an Anthropic API client.
+   * @param apiKey Anthropic API key; empty throws NO_ANTHROPIC_API_KEY_ERROR
+   * @param baseURL Anthropic API endpoint, ANTHROPIC.DEFAULT_BASE_URL or an Anthropic-compatible proxy
+   */
+  constructor(apiKey: string, baseURL: string) {
     if (!apiKey) {
       throw new Error(NO_ANTHROPIC_API_KEY_ERROR)
     }
@@ -43,6 +48,7 @@ class AnthropicService {
     this.apiKey = apiKey
     this.anthropic = new Anthropic({
       apiKey: this.apiKey,
+      baseURL,
       dangerouslyAllowBrowser: true
     })
   }
