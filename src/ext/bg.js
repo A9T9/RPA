@@ -1345,7 +1345,7 @@ const onRequestAsync = async (cmd, args) => {
        
 
       let isSidePanel = args.sender.tab?.id === SIDEPANEL_TAB_ID || 
-                        args.sender.url === `chrome-extension://${Ext.runtime.id}/sidepanel.html` ||
+                        args.sender.url.startsWith(`chrome-extension://${Ext.runtime.id}/sidepanel.html`) ||
                         args.sender.url.match(/moz-extension:\/\/[a-z0-9-]+\/sidepanel.html/)
       let panelTabId = isSidePanel ? SIDEPANEL_TAB_ID : args.sender.tab.id;
       await updateState(setIn(['tabIds', 'panel'], panelTabId))
