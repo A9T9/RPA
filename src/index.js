@@ -376,8 +376,8 @@ const restoreConfig = () => {
       // 2026-08-18), the same detection that waives the pairing token: on a
       // dev rig the bridge is wanted and the switch is pure friction. Only
       // when the switch was never touched — ...config merged above, so an
-      // explicit OFF is a stored false and wins; store installs in end-user
-      // browsers are not 'development' and keep the opt-in default.
+      // explicit OFF is a stored false and wins; store or signed installs in
+      // end-user browsers are not 'development' and keep the opt-in default.
       const maybeDefaultBridgeOn = cfg.mcpBridgeEnabled === undefined
         ? isDevTestBrowser().then(dev => { if (dev) cfg.mcpBridgeEnabled = true })
         : Promise.resolve()
