@@ -12,6 +12,8 @@ declare const findSameNameMacro: (name: string, macros: Macro[]) => Macro | unde
 declare const findSamePathMacro: (path: string, macros: EntryNode[]) => EntryNode | undefined
 declare const findMacrosInFolder: (folderPath: string, macros: Macro[]) => Macro[]
 declare const updateMacroPlayStatus: (macroId: string, status: MacroResultStatus | null) => any
+declare const moveMacroExtra: (oldId: string, newId: string) => any
+declare const dropMacroExtra: (removedId: string) => any
 declare const updateUI: (data: any) => any
 declare const saveEditing: (api: any) => void
 declare const selectCommand: (index: number, forceClick?: boolean) => any
@@ -31,6 +33,8 @@ export {
   editTestCase,
   editNewTestCase,
   updateMacroPlayStatus,
+  moveMacroExtra,
+  dropMacroExtra,
   setMacrosExtra,
   findSameNameMacro,
   findSamePathMacro,

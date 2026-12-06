@@ -41,6 +41,10 @@ export interface XModule2API {
   ocrLanguageList: () => Promise<string[]>;
   runProcess: (params: { fileName: string; arguments?: string; waitForExit?: boolean }) => Promise<RunProcessResult>;
   searchRelative: (params: any) => Promise<any>;
+
+  // Lists the host's displays in platform-native units: physical px on
+  // Windows, points on macOS.
+  getDisplayList: () => Promise<any[]>;
   reconnect: () => Promise<XModule2API>;
 }
 
@@ -146,6 +150,7 @@ export function getXModule2API (): XModule2API {
     ocrLanguageList: () => invoke('ocr_language_list'),
     runProcess: (params) => invoke('run_process', params),
     searchRelative: (params) => invoke('search_relative', params),
+    getDisplayList: () => invoke('get_display_list'),
     reconnect: () => {
       host.disconnect()
       host = new XModule2Host()
