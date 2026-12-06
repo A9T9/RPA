@@ -1,3 +1,5 @@
+@import '../../../../styles/common.scss';
+
 // AI chat tab layout: the tab pane (.full-height-pane) is a flex column that
 // fills the tab area — conversation scrolls, the composer is pinned below.
 
@@ -46,6 +48,20 @@
       .sender {
         margin-right: 2px;
         font-weight: bold;
+      }
+
+      // edit control after a sent prompt, and the inline editor it opens
+      .prompt-edit-button {
+        margin-left: 4px;
+        color: inherit;
+        opacity: 0.6;
+      }
+
+      .prompt-editor-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 6px;
+        margin-top: 4px;
       }
 
       // vision image created by a save_element_image / save_relative_image
@@ -220,6 +236,56 @@
   }
   75% {
     content: '...';
+  }
+}
+
+// Chat and History sub-tabs fill the AI chat area as flex columns, in the
+// side panel tab and the IDE's docked panel alike: each pane fills the space
+// below the tab bar, so the conversation scrolls inside the Chat tab with the
+// composer pinned below
+.ai-chat-tabs {
+  flex: 1;
+  min-height: 0;
+
+  > .ant-tabs-content-holder {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+
+    > .ant-tabs-content {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+
+      > .ant-tabs-tabpane {
+        flex: 1;
+        @include full-height-tab-pane();
+      }
+    }
+  }
+}
+
+// History tab: one full-width entry per saved chat, its title over its time;
+// the list scrolls inside the pane
+.ai-chat-history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px;
+
+  .chat-history-entry {
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .chat-history-time {
+    font-size: 12px;
+    color: #8c8c8c;
   }
 }
 

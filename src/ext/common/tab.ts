@@ -237,8 +237,22 @@ export async function openSettings (section?: string): Promise<void> {
     return
   }
 
-  // open in a NORMAL browser window — a bare tabs.create from the IDE (a
-  // popup-type window) would put the settings tab inside the IDE window
+  await openTabInNormalWindow(url)
+}
+
+// query parameter naming the chat a panel page shows (sidepanel.html?chat=<id>)
+export const PANEL_CHAT_PARAM = 'chat'
+
+// open a panel page bound to chat CHAT_ID in a new tab
+export async function openPanelChat (chatId: string): Promise<void> {
+  const url = new URL(Ext.runtime.getURL('sidepanel.html'))
+  url.searchParams.set(PANEL_CHAT_PARAM, chatId)
+  await openTabInNormalWindow(url.href)
+}
+
+// open URL in a new tab of a NORMAL browser window — a bare tabs.create from
+// the IDE (a popup-type window) would put the tab inside the IDE window
+async function openTabInNormalWindow (url: string): Promise<void> {
   const wins: chrome.windows.Window[] = await Ext.windows
     .getAll({ windowTypes: ['normal'] })
     .catch(() => [] as chrome.windows.Window[])
