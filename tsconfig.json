@@ -56,6 +56,10 @@
       ],
       "$/*": [
         "./*"
+      ],
+      "@macro-agent-prompt": [
+        "src/services/ai/macro_agent/prompt_full.PRIVATE.ts",
+        "src/services/ai/macro_agent/prompt_basic.ts"
       ]
     },
     /* Source Map Options */

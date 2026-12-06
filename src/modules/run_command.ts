@@ -70,7 +70,7 @@ import { parseProxyUrl, setProxy } from '@/services/proxy'
 import { ProxyScheme } from '@/services/proxy/types'
 import { getStorageManager } from '@/services/storage'
 import { visionLocate, visionPrompt } from '@/services/ai/vision_prompt/service'
-import { getAIProviderConfig, normalizeApiKey } from '@/services/ai/computer_use/service'
+import { AIProviderConfig, getAIProviderConfig } from '@/services/ai/computer_use/service'
 import { getXFile } from '@/services/xmodules/xfile'
 import { getXLocal } from '@/services/xmodules/xlocal'
 import { getNativeXYAPI, getLastMouseEventError, MouseButton, MouseEventType } from '@/services/xy'
@@ -298,20 +298,20 @@ export const askBackgroundToRunCommand = async ({
 //
 // They used to construct AnthropicService directly, so every non-Anthropic
 // user got "No Anthropic API key" for a job any vision-capable model can do.
-const useAnthropicVision = (): string | null => {
+const useAnthropicVision = (): AIProviderConfig | null => {
   const config = store.getState().config
   const provider = config.aiProvider || 'uivision'
-  const apiKey = normalizeApiKey(config.anthropicAPIKey || '')
 
-  // an explicit Anthropic setup, or a stored key with no provider chosen yet
+  // an explicit Anthropic setup
   if (provider === 'anthropic') {
-    if (!apiKey) {
+    const providerConfig = getAIProviderConfig()
+    if (!providerConfig.apiKey) {
       throw new Error(
         'E351: The AI provider is set to Anthropic but no Anthropic API key is entered. ' +
         'Add the key in Settings > AI, or pick a different provider there.'
       )
     }
-    return apiKey
+    return providerConfig
   }
 
   return null
@@ -2526,7 +2526,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
         throw new Error('target is required')
       }
 
-      const aiPromptAnthropicKey = useAnthropicVision()
+      const aiPromptAnthropicConfig = useAnthropicVision()
 
       return aiPromptGetPromptAndImageArrayBuffers(target)
         .then(({ prompt, mainImageBuffer, searchImageBuffer }) => {
@@ -2537,8 +2537,8 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
 
           // Anthropic keeps its own path (unchanged behaviour); every other
           // provider goes through the OpenAI-compatible one
-          const pResult = aiPromptAnthropicKey
-            ? new AnthropicService(aiPromptAnthropicKey).aiPromptProcessImage(mainImageBuffer, searchImageBuffer, promptText)
+          const pResult = aiPromptAnthropicConfig
+            ? new AnthropicService(aiPromptAnthropicConfig.apiKey, aiPromptAnthropicConfig.baseURL).aiPromptProcessImage(mainImageBuffer, searchImageBuffer, promptText)
             : visionPrompt(mainImageBuffer, searchImageBuffer, promptText)
 
           return pResult
@@ -2652,7 +2652,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
 
             return pImageBuffer
               .then(async (imageBuffer) => {
-                const screenXYAnthropicKey = useAnthropicVision()
+                const screenXYAnthropicConfig = useAnthropicVision()
                 const promptText = target
 
                 store.dispatch(act.addLog('info', 'Calling the AI'))
@@ -2670,7 +2670,7 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                 // the command by its JS name first (ai.find) — that is what
                 // scripts and the docs say — with the classic aiScreenXY in
                 // brackets for table macros.
-                if (!screenXYAnthropicKey) {
+                if (!screenXYAnthropicConfig) {
                   const providerConfig = getAIProviderConfig()
                   if (providerConfig.provider !== 'uivision') {
                     store.dispatch(act.addLog(
@@ -2683,8 +2683,8 @@ const runCommand = (command: any, index?: any, parentCommand?: any) => {
                   }
                 }
 
-                const pLocate = screenXYAnthropicKey
-                  ? new AnthropicService(screenXYAnthropicKey).aiScreenXYProcessImage(imageBuffer, promptText)
+                const pLocate = screenXYAnthropicConfig
+                  ? new AnthropicService(screenXYAnthropicConfig.apiKey, screenXYAnthropicConfig.baseURL).aiScreenXYProcessImage(imageBuffer, promptText)
                   : visionLocate(imageBuffer, promptText)
 
                 return pLocate

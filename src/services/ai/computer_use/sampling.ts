@@ -6,6 +6,7 @@ import { ANTHROPIC } from '@/common/constant'
 
 export interface SamplingParams {
   anthropicAPIKey: string
+  anthropicBaseURL: string
   model: string
   captureScreenShotFunction: () => Promise<ArrayBuffer>
   handleMouseAction: (action: any, scaleFactor: number) => Promise<ComputerUseActionResult>
@@ -79,6 +80,7 @@ class Sampling {
     if (params.anthropicAPIKey) {
       this.anthropic = new Anthropic({
         apiKey: params.anthropicAPIKey,
+        baseURL: params.anthropicBaseURL,
         dangerouslyAllowBrowser: true
       })
     }
@@ -87,6 +89,7 @@ class Sampling {
   setAPIKey(apiKey: string) {
     this.anthropic = new Anthropic({
       apiKey: apiKey,
+      baseURL: this.params.anthropicBaseURL,
       dangerouslyAllowBrowser: true
     })
   }

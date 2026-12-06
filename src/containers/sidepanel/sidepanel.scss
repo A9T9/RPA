@@ -394,14 +394,7 @@
   // panes that lay themselves out as a full-height flex column (AI chat)
   .ant-tabs .ant-tabs-tabpane.full-height-pane {
     flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-
-    // must not override antd's hiding of inactive panes
-    &.ant-tabs-tabpane-hidden {
-      display: none;
-    }
+    @include full-height-tab-pane();
   }
 
   // --- segmented-control style tab bar (Claude-for-Chrome-ish) ---
