@@ -28,7 +28,7 @@ import csIpc from '@/common/ipc/ipc_cs'
 import log from '@/common/log'
 import { Player } from '@/common/player'
 import storage from '@/common/storage'
-import { isMac } from '@/common/ts_utils'
+import { primaryModifier } from '@/common/ts_utils'
 import config from '@/config'
 import { getActiveTabId, showPanelWindow } from '@/ext/common/tab'
 import {
@@ -112,7 +112,7 @@ class MacroTable extends React.Component {
     }
 
     const code = keycode(e.keyCode)
-    const isValidCtrlKeyPressed = isMac() ? e.metaKey : e.ctrlKey
+    const isValidCtrlKeyPressed = e[primaryModifier().eventFlag]
     const noModifierKeyPressed  = !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
 
     if (isValidCtrlKeyPressed) {
@@ -852,7 +852,7 @@ class MacroTable extends React.Component {
       }
     }
 
-    const ctrlKey = isMac() ? '⌘' : 'CTRL-'
+    const ctrlKey = primaryModifier().label
 
     return (
       <div style={style} id="context_menu">

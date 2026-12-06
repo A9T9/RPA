@@ -1,4 +1,6 @@
+import { isTupleMember } from '@/common/ts_utils'
 import { ComputerUseMessageType } from './model'
+import { ProcessedImageResult, scaleForVision, VISION_PIXEL_BUDGET } from '../vision_image_scale'
 
 export interface ComputerUseActionResult {
   success: boolean
@@ -6,30 +8,47 @@ export interface ComputerUseActionResult {
   coordinates: string[] | number[]
 }
 
-type ProcessedImageResult = {
-  originalMetadata: any
-  scaledBuffer: ArrayBuffer
-  scaleFactor: number
-  scaledWidth: number
-  scaledHeight: number
-  originalWidth: number
-  originalHeight: number
-}
-
-interface ComputerUseParams {
- captureScreenShotFunction: () => Promise<ArrayBuffer>
- handleMouseAction: (action: any, scaleFactor: number) => Promise<ComputerUseActionResult>
+// Declare the screenshot, action, and log callbacks ComputerUse runs; both
+// sampling engines extend it through ComputerUseSamplingParams and forward
+// these fields unchanged
+export interface ComputerUseParams {
+ captureScreenShotFunction: () => Promise<ArrayBuffer | null>
+ handleMouseAction: (action: any, capture: ProcessedImageResult | null) => Promise<ComputerUseActionResult>
  handleKeyboardAction: (action: any) => Promise<ComputerUseActionResult>
  logMessage: (message: string, userOrAi?: ComputerUseMessageType, isActionOrResult?: 'action' | 'result') => void
 }
 
+// Declare the model and loop-stop callback both sampling engines read beside
+// the ComputerUse callbacks
+export interface ComputerUseSamplingParams extends ComputerUseParams {
+ model: string
+ getTerminationRequest: (loopCompletedCount: number) => 'max_loop_reached' | 'player_stopped' | 'stop_requested' | undefined
+}
+
+// List the model actions that click at a coordinate
+export const CLICK_COMMANDS = ['left_click', 'right_click', 'double_click'] as const
+
+// List the model actions ComputerUse forwards to handleMouseAction as mouse commands,
+// in the order the OpenAI-compatible computer tool schema presents them
+export const MOUSE_COMMANDS = [...CLICK_COMMANDS, 'mouse_move'] as const
+
+export type MouseCommand = (typeof MOUSE_COMMANDS)[number]
+
+// List the model actions the OpenAI-compatible computer tool schema offers, in its order
+export const COMPUTER_ACTIONS = ['screenshot', ...MOUSE_COMMANDS, 'type', 'key'] as const
+
+// List the model actions ComputerUse converts: the schema's actions and the key_press
+// spelling of a key action
+const CONVERTED_ACTIONS = [...COMPUTER_ACTIONS, 'key_press'] as const
+
 class ComputerUse {
   screenshotCount: number
   lastCoords: any
-  MAX_PIXELS: number
   config: any
   keyMap: any
-  scaleFactor: number
+  // The last screenshot as scaled for the model, null before the first one;
+  // a mouse action maps the model's point back through it
+  capture: ProcessedImageResult | null = null
   // Dimensions of the last screenshot as sent to the model — needed to
   // convert normalized (0-1000) coordinates some models return (e.g. Gemini)
   lastImageSize: { width: number; height: number } | null = null
@@ -37,8 +56,6 @@ class ComputerUse {
   constructor( private params: ComputerUseParams  ) {
     this.screenshotCount = 0
     this.lastCoords = null
-    this.MAX_PIXELS = 1191888
-    this.scaleFactor = 1
     this.config = {
       timeoutSeconds: 30,
       closeRPA: false,
@@ -80,49 +97,6 @@ class ComputerUse {
     }
   }
 
-  async processImage(imageBuffer: ArrayBuffer): Promise<ProcessedImageResult>  {
-    // Lazy-load jimp (~700 KB) so it stays out of the eager panel bundle
-    const { Jimp } = await import('jimp')
-    const image = await Jimp.read(imageBuffer)
-
-    const metadata = {
-      width: image.bitmap.width,
-      height: image.bitmap.height
-    }
-
-    console.log(`Original dimensions: ${metadata.width} x ${metadata.height}`)
-
-    let scaledBuffer = imageBuffer
-    let scaleFactor = 1
-    let scaledWidth = metadata.width
-    let scaledHeight = metadata.height
-
-    const totalPixels = metadata.width * metadata.height
-
-    if (totalPixels > this.MAX_PIXELS) {
-      scaleFactor = Math.sqrt(this.MAX_PIXELS / totalPixels)
-      scaledWidth = Math.round(metadata.width * scaleFactor)
-      scaledHeight = Math.round(metadata.height * scaleFactor)
-
-      console.log(`Scaling image by factor ${scaleFactor.toFixed(3)}`)
-      console.log(`Scaled dimensions: ${scaledWidth} x ${scaledHeight}`)
-
-      image.resize({ w: scaledWidth, h: scaledHeight })
-
-      scaledBuffer = await image.getBuffer('image/png')
-    }
-
-    return {
-      originalMetadata: metadata,
-      scaledBuffer,
-      scaleFactor,
-      scaledWidth,
-      scaledHeight,
-      originalWidth: metadata.width,
-      originalHeight: metadata.height
-    }
-  } 
-
   async processAction(action: any) {
     console.log('Processing action:', action)
 
@@ -140,8 +114,12 @@ class ComputerUse {
 
   convertToUIVisionFormat(action: any) {
     try {
+      // Read the action name only when ComputerUse converts it, so the compiler checks
+      // each name a branch compares against CONVERTED_ACTIONS
+      const name = isTupleMember(CONVERTED_ACTIONS, action.action) ? action.action : undefined
+
       // Handle key/text input conversion
-      if ((action.action === 'key' && action.text) || (action.action === 'key_press' && action.key)) {
+      if ((name === 'key' && action.text) || (name === 'key_press' && action.key)) {
         const keyValue = action.text || action.key
         return {
           success: true,
@@ -154,7 +132,7 @@ class ComputerUse {
       }
 
       // Handle text typing
-      if (action.action === 'type' && action.text) {
+      if (name === 'type' && action.text) {
         return {
           success: true,
           action: {
@@ -166,7 +144,7 @@ class ComputerUse {
       }
 
       // Handle mouse actions 
-      if (['mouse_move', 'left_click', 'right_click', 'double_click'].includes(action.action)) {
+      if (isTupleMember(MOUSE_COMMANDS, action.action)) {
         let coords = action.coordinates || action.coordinate
 
         if (!coords) {
@@ -207,7 +185,7 @@ class ComputerUse {
       }
 
       // Handle screenshot
-      if (action.action === 'screenshot') {
+      if (name === 'screenshot') {
         return {
           success: true,
           action: {
@@ -243,7 +221,7 @@ class ComputerUse {
 
         case 'mouse':
           this.params.logMessage('Taking screenshot', 'status')
-          return await this.params.handleMouseAction(action, this.scaleFactor)
+          return await this.params.handleMouseAction(action, this.capture)
 
         case 'capture':
           return await this.handleScreenshot()
@@ -276,8 +254,8 @@ class ComputerUse {
     this.params.logMessage('Screenshot taken', 'user', 'result')
     // console.log('imageBuffer:>> ', imageBuffer)
 
-    const processedImage = await this.processImage(imageBuffer)
-    this.scaleFactor = processedImage.scaleFactor || 1
+    const processedImage = await scaleForVision(VISION_PIXEL_BUDGET, imageBuffer)
+    this.capture = processedImage
     this.lastImageSize = { width: processedImage.scaledWidth, height: processedImage.scaledHeight }
 
     console.log('processedImage:>> ', processedImage)
