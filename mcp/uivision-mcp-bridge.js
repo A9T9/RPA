@@ -642,6 +642,26 @@ const TOOLS = [
     }
   },
   {
+    name: 'browser_evaluate',
+    description:
+      'Evaluates JavaScript in the page world of one tab (the page\'s own window, its globals and its DOM) and returns the value as JSON. code is a function body: hand the value back with return; a returned promise is awaited. DOM nodes come back as one-line descriptors, repeated references as "[Circular]", BigInt as a string, undefined/functions/symbols as markers. An oversized result is refused, and a large one carries a warning, each naming its size and the limit: return only the fields you need. Runs no macro and saves nothing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...WHY,
+        code: {
+          type: 'string',
+          description: 'Function body run in the page, eg "return [...document.querySelectorAll(\'h2\')].map(h => h.textContent.trim())".'
+        },
+        tab_id: {
+          type: 'integer',
+          description: 'tab_id from browser_tabs. Omit it to evaluate in the session\'s play tab.'
+        }
+      },
+      required: ['code']
+    }
+  },
+  {
     name: 'click_at',
     description:
       'EXPLORATION ONLY: click the point (x, y) read off the MOST RECENT screenshot — the extension converts the picture\'s pixels to the page or screen itself, so "click the thing in the picture" is one call. A browser screenshot clicks in the tab (trusted click, any frame); a desktop screenshot clicks on the screen through the XModule. Returns what changed on the page afterwards (like run_macro look: "delta"). A point is NOT a locator: for a macro that will be saved, act by ref/locator (browser_snapshot) or by a saved element image instead.',

@@ -17,6 +17,16 @@ export async function evalViaInject(code: string): Promise<unknown> {
   return api.eval(code)
 }
 
+// Run a function body in this window's page world and resolve to its awaited
+// result as the JSON report string inject.js serializes in the page.
+// The newline before the closing brace keeps a trailing // comment in the
+// body from swallowing it.
+export async function evalJsonViaInject (code: string): Promise<string> {
+  await untilInjected()
+  const data = await postMessage(window, window, { cmd: 'INJECT_RUN_EVAL_JSON', args: { code: `(function () {\n${code}\n})()` } }, '*', config.executeScript.minimumTimeout)
+  return (data as { json: string }).json
+}
+
 export async function hackAlertInject(code: string): Promise<unknown> {
   const api = await untilHackAlertInjected() // old: await untilInjected() // new: await untilHackAlertInjected()
   // log('sending INJECT_RUN_EVAL >>>>>>',code)

@@ -25,6 +25,79 @@ const asEvalable = (code) => {
   return code
 }
 
+// Describe a DOM node in one line: tag, id and classes for an element, the
+// URL for a document, the leading text for a text node.
+const describeNode = (node) => {
+  let text
+  if (node.nodeType === Node.ELEMENT_NODE) {
+    const id = node.id === '' ? '' : `#${node.id}`
+    const classes = Array.from(node.classList).map(c => `.${c}`).join('')
+    text = `[Element ${node.localName}${id}${classes}]`
+  } else if (node.nodeType === Node.DOCUMENT_NODE) {
+    text = `[Document ${node.URL}]`
+  } else if (node.nodeType === Node.TEXT_NODE) {
+    text = `[Text ${JSON.stringify(node.data.slice(0, 40))}]`
+  } else {
+    // comments, doctypes, fragments and attributes: the node name says enough
+    text = `[Node ${node.nodeName}]`
+  }
+  return text
+}
+
+// Serialize an evaluation result as JSON an MCP client can read: DOM nodes
+// and the window become one-line descriptors, an object repeated on its own
+// path becomes "[Circular]", a BigInt becomes its decimal string, and
+// undefined, functions and symbols become markers instead of vanishing.
+const toReportJson = (value) => {
+  const path = []
+
+  // the replacer locates its holder through this, so the property name
+  // argument goes unused
+  return JSON.stringify(value, function (_key, val) {
+    // JSON.stringify calls the replacer with the holding object as this;
+    // drop the path entries the walk has already left
+    while (path.length > 0 && path[path.length - 1] !== this) path.pop()
+
+    let out
+    if (val === undefined) {
+      out = '[undefined]'
+    } else if (typeof val === 'bigint') {
+      out = val.toString()
+    } else if (typeof val === 'function') {
+      out = `[Function ${val.name === '' ? 'anonymous' : val.name}]`
+    } else if (typeof val === 'symbol') {
+      out = `[${val.toString()}]`
+    } else if (val === window) {
+      out = '[Window]'
+    } else if (val instanceof Node) {
+      out = describeNode(val)
+    } else if (val !== null && typeof val === 'object' && path.includes(val)) {
+      out = '[Circular]'
+    } else if (val !== null && typeof val === 'object') {
+      path.push(val)
+      out = val
+    } else {
+      // strings, numbers, booleans and null are JSON already
+      out = val
+    }
+    return out
+  })
+}
+
+// Render a thrown value as its string form plus the first stack frame that
+// carries a line:column position, so the caller can locate the failure.
+const describeEvalError = (error) => {
+  const stack = error instanceof Error && typeof error.stack === 'string' ? error.stack : ''
+  const frame = stack.split('\n').find(line => /:\d+:\d+/.test(line))
+  let text
+  if (frame === undefined) {
+    text = String(error)
+  } else {
+    text = `${String(error)}\n${frame.trim()}`
+  }
+  return text
+}
+
 // Only the content script of this very window may drive this (it posts to
 // its own window); a cross-origin frame or opener holding a reference to
 // this window is refused by the source check inside onSameWindowMessage.
@@ -42,6 +115,18 @@ onSameWindowMessage(window, ({ cmd, args }) => {
       .then(result => {
         return { result: clone(result) }
       })
+    }
+
+    case 'INJECT_RUN_EVAL_JSON': {
+      // a synchronous throw from eval (syntax error, refused by CSP) enters
+      // the same rejection path as an awaited rejection
+      return Promise.resolve()
+      // eslint-disable-next-line no-eval
+      .then(() => window.eval(asEvalable(args.code)))
+      .then(
+        result => ({ json: toReportJson(result) }),
+        error => { throw new Error(describeEvalError(error)) }
+      )
     }
   }
 })

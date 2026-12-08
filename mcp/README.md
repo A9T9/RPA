@@ -32,7 +32,9 @@ plus `list_macros` / `open_macro` / `delete_macro` (cleanup of agent-created
 macros — restricted to the "AI Generated" folder), `get_authoring_guide` (the
 uiv.* JS API reference — clients read it before writing their first macro; JS
 script macros are the preferred form), `browser_tabs` (every tab of the
-browser with its `tab_id`, window, URL and title), `open_panel`, `select_browser`,
+browser with its `tab_id`, window, URL and title), `browser_evaluate` (runs a
+JavaScript function body in a tab's page and returns its value as JSON, refusing an
+oversized result), `open_panel`, `select_browser`,
 `bridge_status`, `reload_extension`, `run_selftest` (every Settings >
 Desktop Automation self-test in one call, answered with `SELFTEST: ALL OK` or
 `SELFTEST: PROBLEMS FOUND` plus one line per test - the first thing to run
