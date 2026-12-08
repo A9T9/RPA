@@ -193,6 +193,12 @@ module.exports = {
             ].indexOf(p) === -1
           })
 
+          // blocking webRequest lets browser_evaluate remove a tab's CSP
+          // headers and filterResponseData its <meta> CSP tags
+          // (services/page_eval/page_eval_csp_relax.ts); Chrome uses
+          // declarativeNetRequest session rules instead
+          manifestJson['permissions'].push('webRequestBlocking', 'webRequestFilterResponse')
+
           manifestJson['browser_specific_settings'] = {
             gecko: {
               id: 'kantu@a9t9.com',

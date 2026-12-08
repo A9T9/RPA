@@ -65,7 +65,8 @@
     "webRequest",
     "webRequestAuthProvider",
     "sidePanel",
-    "scripting"
+    "scripting",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "<all_urls>"

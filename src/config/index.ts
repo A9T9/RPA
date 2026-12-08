@@ -212,5 +212,13 @@ export default {
   },
   executeScript: {
     minimumTimeout: 5000
+  },
+
+  // JSON string lengths bounding a browser_evaluate result: above warnLength
+  // the result carries a warning to narrow the request, above maxLength it is
+  // refused
+  pageEval: {
+    warnLength: 4096,
+    maxLength: 16384
   }
 }

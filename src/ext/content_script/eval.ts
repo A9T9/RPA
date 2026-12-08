@@ -11,10 +11,28 @@ export type EvalAPI = {
   eval(code: string): Promise<unknown>
 }
 
+// The page-side outcome of RUN_EVAL_JSON: the JSON report of the awaited
+// value, or the page's refusal to compile the code as a string.
+export type PageEvalOutcome =
+  | { kind: 'json', json: string }
+  | { kind: 'refused', error: string }
+
 export async function evalViaInject(code: string): Promise<unknown> {
   const api = await untilInjected()
   // log('sending INJECT_RUN_EVAL >>>>>>',code)
   return api.eval(code)
+}
+
+// Run a function body in this window's page world and resolve to the page's
+// outcome: the JSON report inject.js serializes of the awaited result, or the
+// page's refusal to compile the code.
+// The async wrapper lets the body use await, as on the debugger route; the
+// newline before the closing brace keeps a trailing // comment in the body
+// from swallowing it.
+export async function evalJsonViaInject (code: string): Promise<PageEvalOutcome> {
+  await untilInjected()
+  const data = await postMessage(window, window, { cmd: 'INJECT_RUN_EVAL_JSON', args: { code: `(async function () {\n${code}\n})()` } }, '*', config.executeScript.minimumTimeout)
+  return data as PageEvalOutcome
 }
 
 export async function hackAlertInject(code: string): Promise<unknown> {

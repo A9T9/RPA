@@ -6,7 +6,7 @@ import inspector from '../../common/inspector'
 import * as C from '../../common/constant'
 import { pick, setIn, updateIn, until, parseQuery, objMap, bindOnce, bind, withTimeout, subjectiveBindOnce, retry } from '../../common/utils'
 import { bindContentEditableChange, setStyle, domText, isFirefox, getElementByLocator } from '../../common/dom_utils'
-import { hackAlertInject } from './eval'
+import { hackAlertInject, evalJsonViaInject } from './eval'
 import { run } from './command_runner'
 import { captureClientAPI } from '../../common/capture_screenshot'
 import { encryptIfNeeded } from '../../common/encrypt'
@@ -1004,6 +1004,9 @@ const bindIPCListener = () => {
           () => true
         )
       }
+
+      case 'RUN_EVAL_JSON':
+        return evalJsonViaInject(args.code)
 
       case 'MARK_NO_COMMANDS_YET': {
         window.noCommandsYet = true

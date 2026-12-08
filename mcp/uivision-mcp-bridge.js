@@ -630,6 +630,38 @@ const TOOLS = [
     }
   },
   {
+    name: 'browser_tabs',
+    description:
+      'Lists every tab of every window in the connected browser as a JSON array, one row per tab: tab_id (the browser\'s tab id, stable for the life of the tab), window_id, active (the selected tab of its window), play_tab (the tab bridge runs play in), url and title (null when the browser withholds them).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...WHY
+      },
+      required: []
+    }
+  },
+  {
+    name: 'browser_evaluate',
+    description:
+      'Evaluates JavaScript in the page world of one tab (the page\'s own window, its globals and its DOM) and returns the value as JSON. code is a function body: hand the value back with return; a returned promise is awaited. DOM nodes come back as one-line descriptors, repeated references as "[Circular]", BigInt as a string, undefined/functions/symbols as markers. An oversized result is refused, and a large one carries a warning, each naming its size and the limit: return only the fields you need. When the page\'s Content-Security-Policy refuses string eval, the code runs through the debugger where the browser offers one (Chrome); otherwise (Firefox) CSP is removed for that tab and origin and the tab is RELOADED once, losing its page state. A leading Note in the reply names the route taken. The relaxation also lets the page read cross-origin responses, and lasts until the tab leaves that origin, closes, or the bridge disconnects. Only the returned value reaches you; console output stays in the page. For fast repeated reads, install helpers once on window (or a DOM node) through a run_macro script calling uiv.evaluate, or through one browser_evaluate call, then call them here in one line, eg "return window.__h.rows()"; a reload or navigation, the CSP reload included, drops them, so check with "return typeof window.__h" and reinstall on a miss. Runs no macro and saves nothing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...WHY,
+        code: {
+          type: 'string',
+          description: 'Function body run in the page, eg "return [...document.querySelectorAll(\'h2\')].map(h => h.textContent.trim())".'
+        },
+        tab_id: {
+          type: 'integer',
+          description: 'tab_id from browser_tabs. Omit it to evaluate in the session\'s play tab.'
+        }
+      },
+      required: ['code']
+    }
+  },
+  {
     name: 'click_at',
     description:
       'EXPLORATION ONLY: click the point (x, y) read off the MOST RECENT screenshot — the extension converts the picture\'s pixels to the page or screen itself, so "click the thing in the picture" is one call. A browser screenshot clicks in the tab (trusted click, any frame); a desktop screenshot clicks on the screen through the XModule. Returns what changed on the page afterwards (like run_macro look: "delta"). A point is NOT a locator: for a macro that will be saved, act by ref/locator (browser_snapshot) or by a saved element image instead.',
