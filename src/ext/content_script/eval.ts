@@ -26,11 +26,12 @@ export async function evalViaInject(code: string): Promise<unknown> {
 // Run a function body in this window's page world and resolve to the page's
 // outcome: the JSON report inject.js serializes of the awaited result, or the
 // page's refusal to compile the code.
-// The newline before the closing brace keeps a trailing // comment in the
-// body from swallowing it.
+// The async wrapper lets the body use await, as on the debugger route; the
+// newline before the closing brace keeps a trailing // comment in the body
+// from swallowing it.
 export async function evalJsonViaInject (code: string): Promise<PageEvalOutcome> {
   await untilInjected()
-  const data = await postMessage(window, window, { cmd: 'INJECT_RUN_EVAL_JSON', args: { code: `(function () {\n${code}\n})()` } }, '*', config.executeScript.minimumTimeout)
+  const data = await postMessage(window, window, { cmd: 'INJECT_RUN_EVAL_JSON', args: { code: `(async function () {\n${code}\n})()` } }, '*', config.executeScript.minimumTimeout)
   return data as PageEvalOutcome
 }
 
