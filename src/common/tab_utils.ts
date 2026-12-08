@@ -3,6 +3,18 @@ import Ext from './web_extension'
 import { getState, updateState } from '../../src/ext/common/global_state'
 import { any } from 'prop-types'
 
+// One tab of the inventory the MCP bridge reports; tab_id is the browser's
+// tabs.id, stable for the life of the tab.
+// url and title are null when the browser withholds them from the extension.
+export interface TabListRow {
+  tab_id: number
+  window_id: number
+  active: boolean
+  play_tab: boolean
+  url: string | null
+  title: string | null
+}
+
 export const createTab = (url: string): Promise<any> => {
   return Ext.tabs.create({ url, active: true })
 }
@@ -180,4 +192,22 @@ export async function getAllTabs(): Promise<any[]> {
   const list: any[] = await Promise.all(wins.map((win: any) => getAllTabsInWindow(win.id)));
 
   return [].concat(...list);
+}
+
+/**
+ * Lists every tab of every window as inventory rows.
+ * play_tab marks the bridge session's play tab.
+ * @returns one row per tab, in window order
+ */
+export async function listTabRows (): Promise<TabListRow[]> {
+  const tabs = await getAllTabs()
+
+  return tabs.map((tab: any): TabListRow => ({
+    tab_id: tab.id,
+    window_id: tab.windowId,
+    active: tab.active,
+    play_tab: tab.id === bridgeTabId,
+    url: tab.url === undefined ? null : tab.url,
+    title: tab.title === undefined ? null : tab.title
+  }))
 }

@@ -630,6 +630,18 @@ const TOOLS = [
     }
   },
   {
+    name: 'browser_tabs',
+    description:
+      'Lists every tab of every window in the connected browser as a JSON array, one row per tab: tab_id (the browser\'s tab id, stable for the life of the tab), window_id, active (the selected tab of its window), play_tab (the tab bridge runs play in), url and title (null when the browser withholds them).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...WHY
+      },
+      required: []
+    }
+  },
+  {
     name: 'click_at',
     description:
       'EXPLORATION ONLY: click the point (x, y) read off the MOST RECENT screenshot — the extension converts the picture\'s pixels to the page or screen itself, so "click the thing in the picture" is one call. A browser screenshot clicks in the tab (trusted click, any frame); a desktop screenshot clicks on the screen through the XModule. Returns what changed on the page afterwards (like run_macro look: "delta"). A point is NOT a locator: for a macro that will be saved, act by ref/locator (browser_snapshot) or by a saved element image instead.',

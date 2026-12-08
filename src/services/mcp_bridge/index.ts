@@ -7,7 +7,7 @@ import { Actions as simpleActions } from '@/actions/simple_actions'
 import { MCP_BRIDGE, PLAYER_MODE, PLAYER_STATUS } from '@/common/constant'
 import { getPlayer } from '@/common/player'
 import { stopScript } from '@/modules/script_runner'
-import { getActiveWebTab, isWebTab } from '@/common/tab_utils'
+import { getActiveWebTab, isWebTab, listTabRows } from '@/common/tab_utils'
 import { macroDisplayPath } from '@/common/macro_path'
 import { getVarsInstance } from '@/common/variables'
 import { delayMs } from '@/common/utils'
@@ -818,6 +818,10 @@ class McpBridgeClient {
           store.dispatch(act.updateConfig(upd) as any)
           this.log(`AI settings changed over the bridge: ${JSON.stringify(upd)}`)
           reply({ text: `Applied ${JSON.stringify(upd)}. Takes effect from the NEXT chat/AI call (a new sampling is created when provider|model|baseURL change).\n${this.aiSettingsReport()}` })
+          break
+        }
+        case 'browser_tabs': {
+          reply({ text: JSON.stringify(await listTabRows()) })
           break
         }
         default: {
