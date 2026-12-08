@@ -55,6 +55,12 @@ export const MCP_BRIDGE = {
   DEFAULT_PORT: 50888
 } as const
 
+// browser_evaluate's page-world report function: inject.js defines it and the
+// debugger row of services/page_eval/page_eval_run.ts calls it
+export const PAGE_EVAL = {
+  REPORT_JSON_GLOBAL: '__uivisionReportJson'
+} as const
+
 export const ANTHROPIC = {
   // Default model for AI commands/chat when provider is Anthropic. Users can
   // pick claude-sonnet-5 (faster/cheaper) in Settings > AI (config.anthropicModel).

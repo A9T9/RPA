@@ -644,7 +644,7 @@ const TOOLS = [
   {
     name: 'browser_evaluate',
     description:
-      'Evaluates JavaScript in the page world of one tab (the page\'s own window, its globals and its DOM) and returns the value as JSON. code is a function body: hand the value back with return; a returned promise is awaited. DOM nodes come back as one-line descriptors, repeated references as "[Circular]", BigInt as a string, undefined/functions/symbols as markers. An oversized result is refused, and a large one carries a warning, each naming its size and the limit: return only the fields you need. Runs no macro and saves nothing.',
+      'Evaluates JavaScript in the page world of one tab (the page\'s own window, its globals and its DOM) and returns the value as JSON. code is a function body: hand the value back with return; a returned promise is awaited. DOM nodes come back as one-line descriptors, repeated references as "[Circular]", BigInt as a string, undefined/functions/symbols as markers. An oversized result is refused, and a large one carries a warning, each naming its size and the limit: return only the fields you need. When the page\'s Content-Security-Policy refuses string eval, the code runs through the debugger where the browser offers one (Chrome); otherwise (Firefox) CSP is removed for that tab and origin and the tab is RELOADED once, losing its page state. A leading Note in the reply names the route taken. The relaxation also lets the page read cross-origin responses, and lasts until the tab leaves that origin, closes, or the bridge disconnects. Runs no macro and saves nothing.',
     inputSchema: {
       type: 'object',
       properties: {

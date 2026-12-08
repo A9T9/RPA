@@ -84,7 +84,7 @@
 
   var UsedAPI = {
     toPromisify: {
-      tabs: ['create', 'sendMessage', 'get', 'update', 'query', 'captureVisibleTab', 'remove', 'getZoom'],
+      tabs: ['create', 'sendMessage', 'get', 'update', 'query', 'captureVisibleTab', 'remove', 'getZoom', 'reload'],
       windows: ['update', 'getLastFocused', 'getCurrent', 'getAll', 'remove', 'create', 'get'],
       runtime: ['sendMessage', 'setUninstallURL'],
       cookies: ['get', 'getAll', 'set', 'remove'],
@@ -103,6 +103,9 @@
       'storage.session': ['get', 'set'],
       scripting: ['executeScript'],
       permissions: ['request', 'contains'],
+      // per-tab CSP and CORS relaxation for browser_evaluate
+      // (services/page_eval/page_eval_csp_relax.ts)
+      declarativeNetRequest: ['updateSessionRules'],
     },
     toCopy: {
       tabs: ['onActivated', 'onUpdated', 'onRemoved'],

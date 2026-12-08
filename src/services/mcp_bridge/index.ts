@@ -24,6 +24,7 @@ import { PRO_KEY_CONFIG_NAME } from '@/services/ai/uivision_free_tier'
 import { MacroAgentTools } from '@/services/ai/macro_agent/tools'
 import { toolNeedsWebTab } from './web_tab_policy'
 import { boundPageEvalJson, resolvePageEvalTabId, runPageEval } from '@/services/page_eval/page_eval_run'
+import { disarmAllPageCspRelax } from '@/services/page_eval/page_eval_csp_relax'
 
 // MCP bridge client — lets Claude Code (or any MCP client) drive Ui.Vision.
 //
@@ -235,6 +236,9 @@ class McpBridgeClient {
         // The 3 s antd message sat over the tab row and blocked tab selection
         // on every panel open / bridge reconnect (2026-09-09).
         this.showLogsTab()
+
+        // CSP relaxations a previous connection or panel context armed end here
+        disarmAllPageCspRelax()
       } else if (msg.type === 'tool_call') {
         this.handleToolCall(msg as BridgeToolCall)
       } else if (msg.type === 'cancel' && msg.id) {
@@ -263,6 +267,9 @@ class McpBridgeClient {
       // clear it for teardown-closes too (this.ws already null then)
       store.dispatch(simpleActions.setMcpBridgeLabel(null) as any)
       store.dispatch(simpleActions.setMcpBridgeClient(null) as any)
+
+      // CSP relaxations last no longer than the bridge connection
+      disarmAllPageCspRelax()
       if (this.ws !== ws) return // closed by teardown
       this.ws = null
       if (this.testWaiter) {

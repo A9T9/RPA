@@ -1,4 +1,5 @@
 import { onSameWindowMessage } from '../common/ipc/cs_postmessage'
+import { PAGE_EVAL } from '../common/constant'
 
 const clone = (data) => {
   const str = JSON.stringify(data)
@@ -98,6 +99,10 @@ const describeEvalError = (error) => {
   return text
 }
 
+// The debugger row of browser_evaluate compiles its code outside this script
+// and hands the awaited value here, so both rows serialize alike.
+Object.defineProperty(window, PAGE_EVAL.REPORT_JSON_GLOBAL, { value: toReportJson, configurable: true })
+
 // Only the content script of this very window may drive this (it posts to
 // its own window); a cross-origin frame or opener holding a reference to
 // this window is refused by the source check inside onSameWindowMessage.
@@ -124,8 +129,13 @@ onSameWindowMessage(window, ({ cmd, args }) => {
       // eslint-disable-next-line no-eval
       .then(() => window.eval(asEvalable(args.code)))
       .then(
-        result => ({ json: toReportJson(result) }),
-        error => { throw new Error(describeEvalError(error)) }
+        result => ({ kind: 'json', json: toReportJson(result) }),
+        error => {
+          // a CSP-refused string compile throws EvalError; reporting it as a
+          // refusal lets the caller relax the page's CSP and land the code
+          if (error instanceof EvalError) return { kind: 'refused', error: describeEvalError(error) }
+          throw new Error(describeEvalError(error))
+        }
       )
     }
   }
