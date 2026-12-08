@@ -47,8 +47,10 @@ const describeNode = (node) => {
 
 // Serialize an evaluation result as JSON an MCP client can read: DOM nodes
 // and the window become one-line descriptors, an object repeated on its own
-// path becomes "[Circular]", a BigInt becomes its decimal string, and
-// undefined, functions and symbols become markers instead of vanishing.
+// path becomes "[Circular]", a BigInt becomes its decimal string, an Error
+// becomes its message and first stack frame, a Map or Set becomes an object
+// holding its entries under a "[Map]" or "[Set]" key, and undefined,
+// functions and symbols become markers instead of vanishing.
 const toReportJson = (value) => {
   const path = []
 
@@ -72,8 +74,18 @@ const toReportJson = (value) => {
       out = '[Window]'
     } else if (val instanceof Node) {
       out = describeNode(val)
+    } else if (val instanceof Error) {
+      out = `[${describeEvalError(val)}]`
     } else if (val !== null && typeof val === 'object' && path.includes(val)) {
       out = '[Circular]'
+    } else if (val instanceof Map) {
+      // the marker object becomes the holder the walk descends through, and
+      // the collection stays on the path for the cycle check
+      out = { '[Map]': Array.from(val.entries()) }
+      path.push(val, out)
+    } else if (val instanceof Set) {
+      out = { '[Set]': Array.from(val.values()) }
+      path.push(val, out)
     } else if (val !== null && typeof val === 'object') {
       path.push(val)
       out = val
